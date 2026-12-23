@@ -1,0 +1,6 @@
+.git
+src
+out
+assets
+**/node_modules
+**/__pycache__

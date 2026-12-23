@@ -116,6 +116,8 @@ out/      Finished documents (docx + pdf). This is what students use.
 src/      Document sources (docx-js): apa.js (APA helpers), sample.js, guideline.js, build.sh
 assets/   Diagrams (Mermaid .mmd sources and rendered .png) and sample-page images used in the guide
 tools/    apa7check.py (checker), test.sh (checker self-test), docx_to_pdf.py (LibreOffice converter)
+web/      app.py (upload page for the checker), smoke.sh (Docker smoke test)
+Dockerfile, render.yaml   Hosting the web checker on Render
 ```
 
 **Rebuild both documents** (needs Node.js, LibreOffice with its Python `uno` module, and Poppler):
@@ -127,6 +129,10 @@ cd src && npm install && ./build.sh
 `build.sh` builds the sample, renders its pages into images for the guide, then builds the guide, and converts both to PDF. The converter updates the table of contents before exporting.
 
 **Test the checker:** `tools/test.sh`. The sample must pass. A copy with four planted mistakes must fail on each of them: 1.15 spacing, a missing chapter label, "Table 3.1", and a citation whose year doesn't match its reference.
+
+**Web checker:** `web/app.py` is a small Flask page that runs `tools/apa7check.py` on an uploaded PDF. It deletes the file straight away and stores nothing. To run it locally, `web/smoke.sh` builds the Docker image and tests it: health check, the sample passes, the guide fails, a non-PDF is rejected, and a damaged PDF is rejected. Uploads over 20 MB are refused, and a check times out after 90 seconds.
+
+It is hosted on Render's free plan from `render.yaml` (Docker, Singapore region). Free services sleep after 15 idle minutes, so the app pings its own `/health` page every 10 minutes (using `RENDER_EXTERNAL_URL`, which Render sets). That keeps it awake, using about 744 of the free 750 hours a month. Don't put other free services in the same Render workspace. The app must run as one gunicorn worker so that the ping runs only once.
 
 **Notes**
 - **Diagrams:** rendered with `mmdc -c cfg.json -s 3 -b white`. The Gantt chart uses `-c gantt.json -s 2 -w 1300`, and its duplicated bottom axis was then painted out by hand.
