@@ -11,6 +11,8 @@ import html, re, statistics, subprocess, sys
 from collections import Counter
 
 MARGIN, TOL = 72.0, 6.0          # 1 inch in points, tolerance
+LEADER = re.compile(r"\.{4,}|…{2,}|(\. ){3,}")  # dot leaders in contents / list-of-figures pages
+PAGE_NO = re.compile(r"\d+|[ivxlcdm]+", re.I)
 results = []                     # (status, message)
 
 
@@ -63,7 +65,7 @@ def merge(runs):
 
 
 def centered(ln, W):
-    return abs((ln["left"] + ln["right"]) / 2 - W / 2) < 12
+    return abs((ln["left"] + ln["right"]) / 2 - W / 2) < 20
 
 
 def body_lines(p):
@@ -113,7 +115,7 @@ def check(pdf):
     bad = []
     for p in pages:
         for l in p["lines"]:
-            if l["size"] < 8 or (l["top"] < MARGIN and l["text"].isdigit()):
+            if l["size"] < 8 or (l["top"] < MARGIN and PAGE_NO.fullmatch(l["text"])):
                 continue
             if (l["left"] < MARGIN - TOL or l["right"] > p["W"] - MARGIN + TOL
                     or l["top"] < MARGIN - TOL or l["bottom"] > p["H"] - MARGIN + TOL):
@@ -129,11 +131,18 @@ def check(pdf):
     say("PASS" if 1.9 * size <= med <= 2.6 * size else "FAIL",
         f"Line spacing looks {'double' if med >= 1.9 * size else 'less than double'} (median {med:.1f} pt between lines)")
 
-    missing = [p["n"] for p in pages
-               if not any(l["top"] < MARGIN and l["text"] == str(p["n"]) and l["right"] > p["W"] - MARGIN - 30
-                          for l in p["lines"])]
-    say("FAIL" if missing else "PASS",
-        "Page number top right on every page" + (f"; missing or wrong on pages {span(missing)}" if missing else ""))
+    wrong = []
+    for p in pages:
+        shown = [l["text"] for l in p["lines"] if l["top"] < MARGIN and PAGE_NO.fullmatch(l["text"])
+                 and l["right"] > p["W"] - MARGIN - 30]
+        if shown != [str(p["n"])]:
+            wrong.append(f"p{p['n']} shows {repr(shown[0]) if shown else 'none'}")
+    if wrong:
+        say("FAIL", f"Page numbers must run 1, 2, 3 ... from the title page, top right, in Arabic numerals "
+            f"(no roman numerals, no restart at Chapter 1). Wrong on {len(wrong)} pages: {'; '.join(wrong[:6])}"
+            + (" ..." if len(wrong) > 6 else ""))
+    else:
+        say("PASS", "Page number top right on every page")
 
     if any(l["text"].lower().startswith("running head") for p in pages for l in p["lines"]):
         say("FAIL", "Has a 'Running head'; student papers have none")
@@ -180,7 +189,7 @@ def check(pdf):
     chapters, problems, ch, s2, s3 = [], [], 0, 0, 0
     for p in main:
         for l in body_lines(p):
-            if not l["bold"] or "...." in l["text"]:
+            if not l["bold"] or LEADER.search(l["text"]):
                 continue
             t = l["text"]
             m = re.match(r"Chapter (\d+)\s*:?\s*(.*)", t)
@@ -189,8 +198,10 @@ def check(pdf):
                 chapters.append(n)
                 if n != ch + 1:
                     problems.append(f"p{p['n']}: '{t}' follows Chapter {ch}")
-                if not centered(l, W) or not first_line_of_page(p, l):
-                    problems.append(f"p{p['n']}: '{t}' must be centered and start a new page")
+                if not centered(l, W):
+                    problems.append(f"p{p['n']}: '{t}' must be centered")
+                if not first_line_of_page(p, l):
+                    problems.append(f"p{p['n']}: '{t}' must start a new page")
                 if ":" not in t:
                     problems.append(f"p{p['n']}: '{t}' needs the form 'Chapter {n}: Title'")
                 ch, s2, s3 = n, 0, 0
@@ -198,7 +209,7 @@ def check(pdf):
             if re.match(r"\d+\.\d+\.\d+\.\d+", t):
                 problems.append(f"p{p['n']}: '{t[:40]}' - Levels 4 and 5 are not numbered")
                 continue
-            m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?\.?\s+\S", t)
+            m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?\.?\s*[A-Za-z]", t)
             if not m:
                 continue
             a, b, c = int(m.group(1)), int(m.group(2)), m.group(3)
@@ -224,15 +235,19 @@ def check(pdf):
         say("PASS", "Chapter and section numbers are in sequence and correctly placed")
 
     # --- tables and figures ----------------------------------------------
-    text_main = " ".join(l["text"] for p in main for l in body_lines(p) if "...." not in l["text"])
-    all_lines = [(p, l) for p in pages for l in body_lines(p)]
+    text_main = " ".join(l["text"] for p in main for l in body_lines(p) if not LEADER.search(l["text"]))
+    all_lines = [(p, l) for p in pages for l in body_lines(p) if not LEADER.search(l["text"])]
     for kind in ("Table", "Figure"):
-        nums, issues = [], []
+        nums, issues, style = [], [], []
         for idx, (p, l) in enumerate(all_lines):
-            m = re.fullmatch(kind + r" ([A-Z]?)(\d+(?:\.\d+)?)", l["text"])
-            if not (m and l["bold"]):
+            m = re.fullmatch(kind + r"\s*([A-Z]?)(\d+(?:\.\d+)?)\s*([:.\-–—].*|.*)", l["text"])
+            rest = m.group(3).strip() if m else ""
+            # a label line is bold, or has a colon/full stop or nothing after the number; else it's prose
+            if not m or not (l["bold"] or rest == "" or rest[0] in ":.-–—"):
                 continue
             label = m.group(1) + m.group(2)
+            if not l["bold"] or rest:
+                style.append(f"p{p['n']} '{l['text'][:30]}'")
             if "." in m.group(2):
                 issues.append(f"p{p['n']}: '{l['text']}' - number tables and figures straight through (Table 1, 2, 3)")
             elif not m.group(1):
@@ -241,13 +256,18 @@ def check(pdf):
                     issues.append(f"p{p['n']}: '{l['text']}' is out of order (expected {kind} {last + 1})")
                 nums.append(n)
             nxt = all_lines[idx + 1][1] if idx + 1 < len(all_lines) else None
-            if not nxt or not nxt["italic"] or nxt["bold"]:
+            if not rest.strip(":.-–— ") and (not nxt or not nxt["italic"] or nxt["bold"]):
                 issues.append(f"p{p['n']}: '{l['text']}' needs an italic title on the next line")
-            if not m.group(1) and not re.search(rf"\b{kind} {label}\b", text_main.replace(l["text"], "", 1)):
+            if not m.group(1) and not re.search(rf"\b{kind} {label}\b(?!\s*:)", text_main.replace(l["text"], "", 1)):
                 issues.append(f"p{p['n']}: '{l['text']}' is never mentioned in the text")
+        if style:
+            say("FAIL", f"{len(style)} {kind.lower()} labels are not in APA form: write '{kind} 1' in bold, alone on its line "
+                f"(no colon), with the title in italics on the next line. Found: {'; '.join(style[:4])}" + (" ..." if len(style) > 4 else ""))
         for i in issues:
             say("FAIL" if "never" not in i else "WARN", i)
-        say("INFO" if issues else "PASS", f"{len(nums)} numbered {kind.lower()}s" + ("" if issues else ", numbered, titled and cited correctly"))
+        if not nums and re.search(rf"\b{kind} \d", text_main):
+            say("WARN", f"The text mentions {kind.lower()}s, but no '{kind} N' label lines were found")
+        say("INFO" if issues or not nums else "PASS", f"{len(nums)} numbered {kind.lower()}s" + ("" if issues or not nums else ", numbered, titled and cited correctly"))
 
     # --- references -------------------------------------------------------
     if not rp:
@@ -310,10 +330,13 @@ def check(pdf):
                     for n in filter(None, [name, abbr and abbr.group(1)]))
         if not found:
             uncited.append(f"{name} ({year})")
+    if entries and len(uncited) == len(authors):
+        say("FAIL", f"No in-text citations found: none of the {len(entries)} references is cited as (Author, year) or Author (year)")
+        uncited = []
     for u in uncited:
         say("WARN", f"Reference not cited in the text: {u}")
     orphans = set()
-    for m in re.finditer(r"\(([^()]*?\b(\d{4}[a-z]?|n\.d\.))\)|([A-Z][\w'’-]+)(?: et al\.| (?:and|&) [A-Z][\w'’-]+)? \((\d{4}[a-z]?|n\.d\.)", cited):
+    for m in re.finditer(r"\(([^()]*?\b(\d{4}[a-z]?|n\.d\.))\)|([A-Z][\w'’-]+)(?: et al\.| (?:and|&) [A-Z][\w'’-]+)? \((\d{4}[a-z]?|n\.d\.)(?=[),;])", cited):
         parts = m.group(1).split(";") if m.group(1) else [f"{m.group(3)}, {m.group(4)}"]
         for part in parts:
             if "personal communication" in part:
@@ -333,7 +356,7 @@ def check(pdf):
                 say("WARN", f"Use 'et al.' for three or more authors: ({part.strip()[:60]})")
     for o in sorted(orphans):
         say("FAIL", f"Citation with no matching reference: ({o})")
-    if entries and not uncited and not orphans:
+    if entries and not uncited and not orphans and len(authors) and any(s.startswith("No in-text") for _, s in results) is False:
         say("PASS", "Every citation has a reference and every reference is cited")
 
     # --- appendices -------------------------------------------------------
