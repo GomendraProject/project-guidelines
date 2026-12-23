@@ -6,6 +6,9 @@ Formatting rules, a complete sample report and a format checker for undergraduat
 
 ## For students
 
+> **Check your report online:** https://apa7-checker.onrender.com
+> Upload your PDF and see what breaks the rules. Your file is deleted right after the check.
+
 ### 1. Get these three files
 
 | File | What it is | Use it to |
@@ -55,7 +58,7 @@ Machine-learning projects may replace Chapters 4 and 5 with *Data and Preprocess
 
 ### 4. Check your PDF before you submit
 
-The checker reads your exported PDF and reports what breaks the rules above.
+The easiest way is the website above. To run it on your own computer instead: the checker reads your exported PDF and reports what breaks the rules above.
 
 ```bash
 python3 tools/apa7check.py my-report.pdf

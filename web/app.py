@@ -100,6 +100,7 @@ def keep_awake():
         time.sleep(600)
         try:
             urllib.request.urlopen(url + "/health", timeout=30).read()
+            print("keep-awake ping ok", flush=True)
         except Exception as e:
             app.logger.warning("keep-awake ping failed: %s", e)
 
