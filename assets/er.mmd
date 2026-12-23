@@ -1,0 +1,42 @@
+erDiagram
+  USER ||--o{ BOOKING : makes
+  LAB ||--|{ MACHINE : contains
+  MACHINE ||--o{ BOOKING : "is reserved by"
+  TIMESLOT ||--o{ BOOKING : "is used in"
+  MACHINE ||--o{ MAINTENANCE_BLOCK : "is blocked by"
+  USER {
+    int id PK
+    string email UK
+    string full_name
+    string role
+  }
+  LAB {
+    int id PK
+    string name
+    int capacity
+  }
+  MACHINE {
+    int id PK
+    int lab_id FK
+    string label
+    bool is_active
+  }
+  TIMESLOT {
+    int id PK
+    time start_time
+    time end_time
+  }
+  BOOKING {
+    int id PK
+    int user_id FK
+    int machine_id FK
+    int timeslot_id FK
+    date booking_date
+    string status
+  }
+  MAINTENANCE_BLOCK {
+    int id PK
+    int machine_id FK
+    date block_date
+    string reason
+  }

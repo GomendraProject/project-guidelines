@@ -1,0 +1,140 @@
+# Project Report Guidelines (APA 7)
+
+Formatting rules, a complete sample report and a format checker for undergraduate project reports. Reports follow **APA Style, 7th edition (student paper)**, plus a few department additions such as numbered chapters and a table of contents.
+
+---
+
+## For students
+
+### 1. Get these three files
+
+| File | What it is | Use it to |
+|---|---|---|
+| [**Guidelines (PDF)**](out/APA7-Project-Report-Guidelines.pdf) | The rules: report structure, page setup, headings, tables and figures, citations, references, appendices, AI-tool use, Word setup, common mistakes, and a final checklist | Read it before you start writing |
+| [**Sample report (PDF)**](out/APA7-Sample-Project-Report.pdf) | A full 37-page report for a fictional project ("LabSlot"), formatted exactly as required | See what a finished report looks like |
+| [**Sample report (Word)**](out/APA7-Sample-Project-Report.docx) | The same report as an editable .docx | Use it as your template: keep the styles and replace the content |
+
+> The sample's project, university and people are fictional. Every work in its reference list is real, so you can use the entries as examples.
+
+### 2. Required structure
+
+Each item starts on a new page.
+
+1. Title page
+2. Abstract (150–250 words, then a *Keywords:* line)
+3. Table of Contents
+4. **Chapter 1: Introduction**
+5. **Chapter 2: Literature Review**
+6. **Chapter 3: Methodology**
+7. **Chapter 4: System Analysis**
+8. **Chapter 5: System Design**
+9. **Chapter 6: Implementation**
+10. **Chapter 7: Testing and Evaluation**
+11. **Chapter 8: Discussion**
+12. **Chapter 9: Conclusion and Future Work**
+13. References
+14. Appendices (A, B, C …)
+
+Machine-learning projects may replace Chapters 4 and 5 with *Data and Preprocessing* and *Model Design*. Section 1 of the guidelines lists what goes in each chapter.
+
+### 3. The rules people most often get wrong
+
+| Rule | Required |
+|---|---|
+| Paper and margins | A4, 1 inch (2.54 cm) on every side |
+| Font | Times New Roman, 12 pt, for all text |
+| Spacing | Double spacing everywhere, including the references. No extra space before or after paragraphs. |
+| Paragraphs | 0.5-inch first-line indent, left aligned (not justified) |
+| Page numbers | Top right on every page, starting at 1 on the title page. No running head. |
+| Chapter headings | `Chapter 3: Methodology`: bold, centered, at the top of a new page |
+| Section headings | `3.1 Title` and `3.1.1 Title`. Nothing deeper is numbered, and there is no full stop after the number. |
+| Tables and figures | Numbered straight through the report (Table 1, 2, 3, not Table 3.1). Bold number, italic title above, *Note.* below. Every one must be mentioned in the text. |
+| Citations | (Author, 2020) or Author (2020). Use *et al.* for three or more authors. |
+| References | Own page, alphabetical, 0.5-inch hanging indent. Give DOIs as `https://doi.org/...`. |
+| Code | Short snippets only in chapters. Long code goes in an appendix. |
+
+### 4. Check your PDF before you submit
+
+The checker reads your exported PDF and reports what breaks the rules above.
+
+```bash
+python3 tools/apa7check.py my-report.pdf
+```
+
+It prints one line per rule: **PASS**, **WARN** (worth a look) or **FAIL** (must fix), with page numbers. For example:
+
+```
+[PASS] Paper size is A4
+[FAIL] Line spacing looks less than double (median 16.0 pt between lines)
+[FAIL] Heading: p17: 'Chapter 5: System Design' follows Chapter 3
+[FAIL] p14: 'Table 3.1' - number tables and figures straight through (Table 1, 2, 3)
+[WARN] Reference not cited in the text: Krasner (1988)
+[FAIL] Citation with no matching reference: (Krasner, 1989)
+
+11 fail, 2 warn. Machine checks only: still read it for writing, case and citation sense.
+```
+
+**What you need:** Python 3 and Poppler. No other packages.
+- Linux: `sudo apt install poppler-utils`
+- macOS: `brew install poppler`
+- Windows: download Poppler for Windows, then add its `bin` folder to your PATH so that `pdftohtml` runs from a terminal. (The checker has not been tested on Windows yet.)
+
+**Tips**
+- Export the PDF from Word with *File → Save As → PDF*. Don't print to PDF and don't scan.
+- One mistake can produce several lines. For example, a missing "Chapter 4:" label also flags every 4.x heading under it. Fix the first FAIL in each group and run it again.
+- A clean result doesn't guarantee a good mark. The checker can't judge your writing, sentence-case titles, italics inside reference entries, or whether a source supports your claim.
+
+### 5. Before you submit
+
+Go through the checklist in Section 13 of the guidelines. Then make sure the checker reports **0 fail**.
+
+---
+
+## For supervisors
+
+- The checker returns exit code 1 when anything fails, so you can check a folder of submissions in one go:
+  ```bash
+  for f in submissions/*.pdf; do echo "== $f"; python3 tools/apa7check.py "$f" | grep -E "FAIL|WARN|fail,"; done
+  ```
+- What it checks:
+  - **Page setup:** A4 paper, Times New Roman (or a metric twin such as Liberation Serif), 12 pt text, 1-inch margins, double spacing, page numbers, no running head.
+  - **Front matter:** title page, abstract length, keywords line, table of contents.
+  - **Headings:** chapter and section numbering and placement.
+  - **Tables and figures:** numbering, titles, and mentions in the text.
+  - **References:** hanging indent, alphabetical order, old DOI formats and "Retrieved from".
+  - **Citations:** every citation matched to a reference and every reference cited, including group authors such as "(ISO, 2011)".
+  - **Appendices:** lettered in order.
+- It works on layout heuristics. It has so far been tested only on PDFs made with LibreOffice. PDFs exported from Word or Google Docs may cause false positives, so check the first few real submissions by hand against what it reports.
+- Scanned or image-only PDFs can't be checked. The checker says so when it gets one.
+
+---
+
+## For maintainers
+
+```
+out/      Finished documents (docx + pdf). This is what students use.
+src/      Document sources (docx-js): apa.js (APA helpers), sample.js, guideline.js, build.sh
+assets/   Diagrams (Mermaid .mmd sources and rendered .png) and sample-page images used in the guide
+tools/    apa7check.py (checker), test.sh (checker self-test), docx_to_pdf.py (LibreOffice converter)
+```
+
+**Rebuild both documents** (needs Node.js, LibreOffice with its Python `uno` module, and Poppler):
+
+```bash
+cd src && npm install && ./build.sh
+```
+
+`build.sh` builds the sample, renders its pages into images for the guide, then builds the guide, and converts both to PDF. The converter updates the table of contents before exporting.
+
+**Test the checker:** `tools/test.sh`. The sample must pass. A copy with four planted mistakes must fail on each of them: 1.15 spacing, a missing chapter label, "Table 3.1", and a citation whose year doesn't match its reference.
+
+**Notes**
+- **Diagrams:** rendered with `mmdc -c cfg.json -s 3 -b white`. The Gantt chart uses `-c gantt.json -s 2 -w 1300`, and its duplicated bottom axis was then painted out by hand.
+- **Fonts:** the PDFs are built with LibreOffice, so they use Liberation Serif, which has the same letter widths as Times New Roman. The .docx opens in Word in Times New Roman, and Word offers to update the table of contents on first open.
+- **Not yet done:** the documents have not been checked in Microsoft Word itself.
+
+## Sources
+
+American Psychological Association. (2020). *Publication manual of the American Psychological Association* (7th ed.). https://doi.org/10.1037/0000165-000
+
+APA Style website: https://apastyle.apa.org

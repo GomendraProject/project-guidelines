@@ -1,0 +1,10 @@
+flowchart TD
+  A([Student submits booking request]) --> B{Form valid?}
+  B -- No --> E1[Show validation errors]
+  B -- Yes --> C{Student has fewer than<br/>two active bookings that day?}
+  C -- No --> E2[Reject: daily limit reached]
+  C -- Yes --> D[Open transaction and lock<br/>the machine row]
+  D --> F{Machine free and<br/>not blocked for the slot?}
+  F -- No --> E3[Roll back and suggest<br/>nearest free machine]
+  F -- Yes --> G[Insert booking with<br/>status Confirmed]
+  G --> H[Commit and send<br/>confirmation email]

@@ -1,0 +1,18 @@
+gantt
+  dateFormat YYYY-MM-DD
+  axisFormat %b %d
+  tickInterval 2week
+  section Analysis
+  Requirements survey and interviews :a1, 2026-03-02, 14d
+  Requirements specification         :a2, after a1, 7d
+  section Design
+  Architecture and database design   :d1, after a2, 14d
+  Interface prototypes               :d2, after a2, 10d
+  section Development
+  Iteration 1 - accounts and labs    :i1, after d1, 14d
+  Iteration 2 - booking engine       :i2, after i1, 21d
+  Iteration 3 - reports and polish   :i3, after i2, 14d
+  section Evaluation
+  Testing                            :t1, after i2, 28d
+  Usability study                    :t2, after i3, 7d
+  Report writing                     :r1, after t2, 21d

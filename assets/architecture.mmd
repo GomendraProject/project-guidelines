@@ -1,0 +1,18 @@
+flowchart TB
+  subgraph P[Presentation Tier]
+    B[Web browser<br/>HTML templates and Bootstrap]
+  end
+  subgraph L[Application Tier: Django]
+    V[Views<br/>request handling]
+    F[Forms<br/>input validation]
+    S[Booking service<br/>slot and conflict rules]
+    M[Models<br/>object-relational mapping]
+    J[Scheduled job<br/>no-show release]
+  end
+  subgraph DT[Data Tier]
+    DB[(PostgreSQL database)]
+  end
+  B -- HTTPS --> V
+  V --> F --> S --> M
+  J --> M
+  M -- SQL --> DB
