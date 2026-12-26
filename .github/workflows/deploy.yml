@@ -1,0 +1,18 @@
+# Deploy the web checker to Render on every push to main that touches it.
+# Needs the repository secret RENDER_DEPLOY_HOOK (Render dashboard > apa7-checker > Settings > Deploy Hook).
+name: Deploy checker
+on:
+  push:
+    branches: [main]
+    paths: [tools/**, web/**, Dockerfile, render.yaml]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then echo "::warning::RENDER_DEPLOY_HOOK secret not set; skipping deploy"; exit 0; fi
+          curl -fsS -X POST "$HOOK" > /dev/null && echo "Deploy started"
