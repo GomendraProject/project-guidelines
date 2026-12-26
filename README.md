@@ -21,9 +21,9 @@ Formatting rules, a complete sample report and a format checker for undergraduat
 
 > The sample's project, university and people are fictional. Every work in its reference list is real, so you can use the entries as examples.
 
-### 2. Required structure
+### 2. Structure
 
-Each item starts on a new page.
+Each item starts on a new page. The chapter titles below are the recommended structure; you may adapt them to your project (agree large changes with your supervisor). An acknowledgements page (after the title page) and lists of figures, tables and abbreviations (after the contents) are optional.
 
 1. Title page
 2. Abstract (150–250 words, then a *Keywords:* line)

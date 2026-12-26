@@ -111,9 +111,9 @@ add(T(['#', 'Part (heading as written)', 'What it must contain', 'New page?'], [
 add(H2('Notes on the Structure'));
 add(B([
   '**New pages.** The title page, abstract, table of contents, each chapter, the references, and each appendix begin on a new page. Within a chapter, sections follow one another without page breaks.',
-  '**Chapter titles are fixed.** Use the nine chapter titles above, in this order, so that every report can be read and marked the same way (the only exception is the machine-learning variant below). Write Abstract, Table of Contents, References, and the appendices without chapter numbers.',
+  '**Recommended chapter titles.** The nine chapters above are the recommended structure, and the sample report follows them. You may rename, merge, or add chapters to suit your project (for example the machine-learning variant below), as long as the report still covers the same ground and the chapters are numbered in order. Agree large changes with your supervisor. Write Abstract, Table of Contents, References, and the appendices without chapter numbers.',
   '**Table of Contents.** APA does not require one for a student paper, but this department requires it because project reports are long. Together with chapter numbering, it is one of the two additions to standard APA 7 student-paper format. It holds Level 1 and Level 2 headings only.',
-  '**No other front matter.** Unless the department or university separately requires them (for example a signed certificate page bound before the title page), do not add acknowledgements, lists of figures or tables, or lists of abbreviations. Define abbreviations in the text instead (Section 5.4).',
+  '**Optional front matter.** You may add an acknowledgements page after the title page, and lists of figures, tables, and abbreviations after the table of contents. Each starts on a new page with a bold, centered heading. A list of abbreviations does not replace defining each abbreviation in the text at first use (Section 5.4).',
   '**Machine learning and research-type projects** may replace System Analysis and System Design with **Data and Preprocessing** and **Model Design**, keeping all other sections. Agree this with your supervisor first.',
   '**Length.** Your supervisor sets the length. Spend the words where your own work is: analysis, design, implementation, and evaluation, not generic textbook explanations of what a database or a web browser is.',
 ]));
@@ -200,7 +200,7 @@ add(B([
   'Define an abbreviation the first time you use it in the text: write the full term followed by the abbreviation in parentheses, then use only the abbreviation: "the System Usability Scale (SUS)". Define it again in each table or figure note where it appears.',
   'Use an abbreviation only if the term appears at least three times. Do not define abbreviations in headings; define them in the text below.',
   'Abbreviations that appear as words in the dictionary need no definition (for example HTML, URL, IQ). Common Latin abbreviations (e.g., i.e., etc.) are used only inside parentheses; in running text write "for example", "that is", "and so on".',
-  'Do not use a list of abbreviations at the front of the report.',
+  'A list of abbreviations at the front of the report is optional, but it does not replace defining each abbreviation in the text.',
 ]));
 add(H2('Numbers and Statistics'));
 add(T(['Use numerals for', 'Use words for'], [
@@ -358,7 +358,7 @@ add(H1('Common Mistakes'));
 add(N([
   'Headings in capitals or larger font, or numbering that skips or repeats (3.1, 3.3; two sections 4.2) after sections are moved.',
   'Numbering Level 4 and 5 headings, or numbering beyond three levels (4.2.1.3).',
-  'Chapter titles that differ from Section 1, or chapters that do not start on a new page.',
+  'Chapters that do not start on a new page, or chapter numbers that skip or repeat.',
   'Numbering tables and figures by chapter (Table 3.1) instead of straight through the report (Table 1, 2, 3).',
   '1.5 line spacing, justified text, or extra space between paragraphs.',
   'Citations missing for figures, definitions, and statistics taken from sources.',
@@ -371,7 +371,7 @@ add(N([
   'Long theory about general technologies (what HTML is, history of databases) instead of your own analysis and results.',
   'Literature review that summarizes sources one by one without comparing them or showing the gap.',
   'Results without numbers ("the system works well") or test tables with no evidence.',
-  'Abbreviations used without definition, or a list of abbreviations instead of definitions in the text.',
+  'Abbreviations used without definition in the text (a list of abbreviations at the front does not count as defining them).',
   'Inconsistent tense, spelling, or terminology (calling the same thing "user", "customer", and "client").',
 ]));
 
@@ -380,8 +380,8 @@ add(H1('Submission Checklist'));
 add(P('Tick every item before you submit. Your supervisor will use the same list when reviewing the final documentation.'));
 add(H3('Structure'));
 add(CHECK([
-  'Title page, abstract, table of contents, text, references, and appendices, in that order',
-  'Chapter headings match Section 1 exactly (Chapter 1: Introduction to Chapter 9: Conclusion and Future Work)',
+  'Title page, (acknowledgements), abstract, table of contents, (lists of figures, tables, abbreviations), text, references, and appendices, in that order',
+  'Chapters numbered in order (Chapter 1: Introduction …), following Section 1 or a structure agreed with your supervisor',
   'Every section with sub-sections has at least two',
   'Title page, abstract, contents, each chapter, references, and each appendix start on a new page; nothing else does'
 ]));
