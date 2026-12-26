@@ -226,12 +226,44 @@ def check(pdf):
         say("WARN", f"Title starts with '{title[0]['text'][:20]}'; the title should state the topic, not 'Report on'")
     if title and title[0]["top"] < MARGIN + 2.5 * 2.3 * size:
         say("WARN", "Title starts too high; begin it three or four double-spaced lines from the top")
-    if not re.search(r"(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}", tp_text):
-        say("FAIL", "Title page needs the submission date written in full, for example 'July 10, 2026'")
-    if not re.search(r"\b[A-Z]{2,5}\s?\d{3}[A-Z]?\s*:\s*\S", tp_text):
-        say("FAIL", "Title page needs the course code and name, for example 'CAP 499: Project Work'")
-    if not re.search(r"Department|School|Faculty", tp_text) or not re.search(r"University|College|Institute", tp_text):
-        say("WARN", "Title page should give the department and university")
+    # layout must match the sample: bold title, blank line, then exactly five plain centered lines
+    DATE = r"(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}"
+    lines1 = [l for l in p1 if l["size"] > size - 1.5]           # ignore a small footnote at the page foot
+    tl = []
+    for l in lines1:                                              # leading bold lines = the title
+        if not l["bold"]:
+            break
+        tl.append(l)
+    rest = lines1[len(tl):]
+    lay = []
+    if not 1 <= len(tl) <= 2:
+        lay.append(f"the title should be one or two bold lines (found {len(tl)})")
+    if [l for l in lines1 if not centered(l, W)]:
+        lay.append("every line must be centered: '" + next(l for l in lines1 if not centered(l, W))["text"][:30] + "'")
+    if [l for l in rest if l["bold"]]:
+        lay.append("only the title is bold: '" + next(l for l in rest if l["bold"])["text"][:30] + "'")
+    if tl and rest and rest[0]["top"] - tl[-1]["top"] < 1.7 * 2.3 * size:
+        lay.append("leave one blank double-spaced line between the title and the author")
+    roles = ["author(s)", "Department, University", "course code: name", "supervisor", "date"]
+    if len(rest) != 5:
+        lay.append(f"after the title there must be exactly five lines ({'; '.join(roles)}); found {len(rest)}: "
+                   + " | ".join(f"'{l['text'][:28]}'" for l in rest[:8]))
+    else:
+        a, aff, crs, sup, dt = (l["text"] for l in rest)
+        if "," in a and " and " not in a:
+            lay.append(f"authors on one line, with 'and' before the last name: '{a[:40]}'")
+        if not (re.search(r"Department|School|Faculty", aff) and "," in aff and re.search(r"University|College|Institute|Campus", aff)):
+            lay.append(f"line 2 must be 'Department of ..., University name': '{aff[:40]}'")
+        if not re.fullmatch(r"[A-Z]{2,5}\s?\d{3}[A-Z]?\s*:\s*\S.*", crs):
+            lay.append(f"line 3 must be the course code and name, for example 'CAP 499: Project Work': '{crs[:40]}'")
+        if re.search(r"supervis|guide|advis", sup, re.I):
+            lay.append(f"line 4 is the supervisor's name alone, no label: '{sup[:40]}'")
+        if not re.fullmatch(DATE, dt):
+            lay.append(f"line 5 must be the date written in full, for example 'July 10, 2026': '{dt[:40]}'")
+    if lay:
+        say("FAIL", "Title page must match the sample: " + "; ".join(lay))
+    else:
+        say("PASS", "Title page layout matches the sample (title, blank line, author, affiliation, course, supervisor, date)")
     if re.search(r"\(\s*\d{4,}\s*\)|\bRoll\b|\bReg(istration)?\.? No|\bSymbol No", tp_text, re.I):
         say("FAIL", "Title page: no roll, registration or symbol numbers after names")
     if re.search(r"Submitted\s+(by|to)", tp_text, re.I):
@@ -242,8 +274,10 @@ def check(pdf):
     try:
         imgs = subprocess.run(["pdfimages", "-list", "-f", "1", "-l", "1", pdf], capture_output=True, text=True, timeout=30).stdout
         if len(imgs.strip().splitlines()) > 2:
-            say("FAIL", "Title page has an image (logo or border); APA title pages are text only")
-    except (OSError, subprocess.SubprocessError):
+            say("FAIL", "Title page has an image (logo or picture); APA title pages are text only")
+        elif title_page_ink(pdf, pages[0]) > 250:
+            say("FAIL", "Title page has a drawing, logo or border; APA title pages are text only")
+    except (OSError, subprocess.SubprocessError, ValueError):
         pass
 
     ap, al = find_heading(pages, r"Abstract")
@@ -861,6 +895,26 @@ def check(pdf):
     if letters:
         exp = [chr(65 + i) for i in range(len(letters))]
         say("PASS" if letters == exp else "FAIL", f"Appendices {', '.join(letters)}" + ("" if letters == exp else " - letters out of order"))
+
+
+def title_page_ink(pdf, page, dpi=36):
+    """Dark pixels on page 1 outside the text lines: vector logos, shapes and page borders are not images."""
+    import os, tempfile
+    with tempfile.TemporaryDirectory() as d:
+        subprocess.run(["pdftoppm", "-gray", "-r", str(dpi), "-f", "1", "-l", "1", "-singlefile", pdf, os.path.join(d, "p")],
+                       check=True, timeout=30, capture_output=True)
+        data = open(os.path.join(d, "p.pgm"), "rb").read()
+    head = data.split(maxsplit=4)              # P5, width, height, maxval, pixels
+    w, h, px = int(head[1]), int(head[2]), head[4]
+    k = dpi / 72
+    boxes = [(l["left"] * k - 4, l["top"] * k - 4, l["right"] * k + 4, l["bottom"] * k + 4) for l in page["lines"]]
+    dark = 0
+    for y in range(h):
+        row = px[y * w:(y + 1) * w]
+        for x in range(w):
+            if row[x] < 160 and not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in boxes):
+                dark += 1
+    return dark
 
 
 def span(nums):

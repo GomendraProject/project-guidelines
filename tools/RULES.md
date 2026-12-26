@@ -57,13 +57,12 @@ Section numbers refer to the guide.
 | Title starts three or four lines down | WARN |
 | Avoid "Report on" / "Project report" | WARN |
 | Double spaced | FAIL |
-| Date written in full (July 10, 2026) | FAIL |
-| Course code and name (CAP 499: Project Work) | FAIL |
-| Department and university | WARN |
+| Layout matches the sample: bold title (one or two lines), one blank line, then exactly five plain centered lines in order: author(s); Department, University; course code: name; supervisor's name (no label); date in full | FAIL |
 | No roll, registration or symbol numbers | FAIL |
 | No "Submitted by / Submitted to" | FAIL |
-| No logo, image or border | FAIL |
-| Group members on one line; author and supervisor names correct | Manual |
+| No logo, picture, drawing, shape or page border (pictures found directly; drawings and borders by looking for ink outside the text) | FAIL |
+| Group members on one line, with "and" before the last name | FAIL (part of the layout check) |
+| Names spelled correctly; correct course and supervisor | Manual |
 
 ## 4. Abstract and keywords
 
