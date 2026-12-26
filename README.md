@@ -131,7 +131,7 @@ cd src && npm install && ./build.sh
 
 `build.sh` builds the sample, renders its pages into images for the guide, then builds the guide, and converts both to PDF. The converter updates the table of contents before exporting.
 
-**Test the checker:** `tools/test.sh`. The sample must pass. A copy with five planted mistakes must fail on each of them: 1.15 spacing, a missing chapter label, "Table 3.1", a "Figure 1:" label with a colon, and a citation whose year doesn't match its reference.
+**Test the checker:** `tools/test.sh`. The sample must pass. A copy with planted mistakes must fail on each of them: 1.15 spacing, no first-line indent, justified text, a missing chapter label, "Table 3.1", a "Figure 1:" label with a colon, and a citation whose year doesn't match its reference.
 
 **Web checker:** `web/app.py` is a small Flask page that runs `tools/apa7check.py` on an uploaded PDF. It deletes the file straight away and stores nothing. To run it locally, `web/smoke.sh` builds the Docker image and tests it: health check, the sample passes, the guide fails, a non-PDF is rejected, and a damaged PDF is rejected. Uploads over 20 MB are refused, and a check times out after 90 seconds.
 

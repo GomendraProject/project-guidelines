@@ -128,8 +128,8 @@ def check(pdf):
         bl = [l for l in body_lines(p) if abs(l["size"] - size) < 0.6]
         gaps += [b["top"] - a["top"] for a, b in zip(bl, bl[1:]) if 0 < b["top"] - a["top"] < 45]
     med = statistics.median(gaps) if gaps else 0
-    say("PASS" if 1.9 * size <= med <= 2.6 * size else "FAIL",
-        f"Line spacing looks {'double' if med >= 1.9 * size else 'less than double'} (median {med:.1f} pt between lines)")
+    say("PASS" if 2.15 * size <= med <= 2.6 * size else "FAIL",
+        f"Line spacing looks {'double' if med >= 2.15 * size else 'less than double'} (median {med:.1f} pt between lines; double is about {2.3 * size:.1f})")
 
     wrong = []
     for p in pages:
@@ -152,6 +152,12 @@ def check(pdf):
     title = [l for l in p1 if l["bold"] and centered(l, W) and l["top"] < H / 2]
     say("PASS" if title else "FAIL", "Title page has a bold, centered title in the upper half" if title
         else "Page 1: no bold, centered title in the upper half")
+    big = sorted({f"{l['size']:g}" for l in p1 if l["size"] > size + 0.6})
+    if big:
+        say("FAIL", f"Title page uses {', '.join(big)} pt text; everything on it must be {size:g} pt")
+    caps = [l["text"] for l in title if sum(c.isupper() for c in l["text"]) > 0.8 * sum(c.isalpha() for c in l["text"]) > 8]
+    if caps:
+        say("FAIL", f"Title is in capitals ('{caps[0][:40]}'); write it in title case")
 
     ap, al = find_heading(pages, r"Abstract")
     if not ap:
@@ -233,6 +239,74 @@ def check(pdf):
         say("FAIL", "Heading: " + pr)
     if chapters and not problems:
         say("PASS", "Chapter and section numbers are in sequence and correctly placed")
+
+    # --- heading style ----------------------------------------------------
+    sized, l3, l2 = [], [], []
+    for p in pages:
+        for l in body_lines(p):
+            t = l["text"]
+            if not l["bold"] or LEADER.search(t) or not re.match(
+                    r"(Chapter \d+|Abstract$|References$|(Table of )?Contents|List of (Tables|Figures)|Appendix [A-Z]|\d+\.\d+(\.\d+)?\.?\s*[A-Za-z])", t):
+                continue
+            if abs(l["size"] - size) > 0.6:
+                sized.append(f"p{p['n']} '{t[:30]}' {l['size']:g} pt")
+            if re.match(r"\d+\.\d+\.\d+\.?\s*[A-Za-z]", t):
+                if not l["italic"]:
+                    l3.append(f"p{p['n']} '{t[:30]}'")
+            elif re.match(r"\d+\.\d+\.?\s*[A-Za-z]", t) and l["italic"]:
+                l2.append(f"p{p['n']} '{t[:30]}'")
+    for bad, rule in ((sized, f"must be {size:g} pt like the text"), (l3, "are Level 3 and must be bold italic"),
+                      (l2, "are Level 2 and must be bold, not italic")):
+        if bad:
+            say("FAIL", f"{len(bad)} headings {rule}: {'; '.join(bad[:3])}" + (" ..." if len(bad) > 3 else ""))
+    if not (sized or l3 or l2):
+        say("PASS", "Headings are the text size, with the right bold/italic per level")
+
+    # --- paragraphs -------------------------------------------------------
+    def para_line(l):
+        return (abs(l["size"] - size) < 0.6 and not l["bold"] and not l["italic"]
+                and not (centered(l, W) and l["left"] > MARGIN + 50) and not LEADER.search(l["text"]))
+    plines = [body_lines(p) for p in main[2:]]
+    flat = [l for bl in plines for l in bl if para_line(l)]
+    if len(flat) > 50:
+        edge = sorted(l["right"] for l in flat)[int(len(flat) * 0.9)]
+        left0 = sorted(l["left"] for l in flat)[int(len(flat) * 0.1)]
+        starts = indented = at_edge = 0
+        after_end, inside = [], []
+        for bl in plines:
+            for a, b in zip(bl, bl[1:]):   # only truly consecutive lines: nothing (heading, label) in between
+                gap = b["top"] - a["top"]
+                if not (para_line(a) and para_line(b)) or not 0 < gap < 45 or re.match(r"[•●▪◦·\-–*]|\(?\d+[.)]|[a-z][.)]\s", b["text"]):
+                    continue
+                # a short line ending a sentence closes a paragraph (ragged-right lines are short too)
+                indent = b["left"] - left0
+                if 5 < indent < 25 or indent > 50:   # list items and table cells, not paragraphs
+                    continue
+                if a["right"] < edge - 40 and a["text"].rstrip()[-1:] in ".:?!)":
+                    starts += 1
+                    indented += 25 < b["left"] - left0 < 50
+                    after_end.append(gap)
+                elif abs(b["left"] - left0) < 3:
+                    inside.append(gap)
+                    at_edge += abs(a["right"] - edge) <= 1.5
+        if starts >= 10:
+            ok = indented >= 0.5 * starts
+            say("PASS" if ok else "FAIL", f"Paragraphs have a 0.5-inch first-line indent" if ok else
+                f"Paragraphs need a 0.5-inch first-line indent (only {indented} of {starts} paragraph starts are indented)")
+        if len(after_end) >= 10 and len(inside) >= 10:
+            extra = statistics.median(after_end) - statistics.median(inside)
+            say("FAIL" if extra > 2.5 else "PASS", f"Extra space between paragraphs (+{extra:.0f} pt); set spacing before/after to 0"
+                if extra > 2.5 else "No extra space between paragraphs")
+        # justified lines are stretched with wide word gaps, which pdftohtml writes as runs of spaces
+        full = [(p["n"], l) for p, bl in zip(main[2:], plines) for l in bl if para_line(l) and l["right"] > edge - 40]
+        wide = [n for n, l in full if re.search(r"[a-z,] {2,}[a-zA-Z(]", l["text"].rstrip())]
+        edge_share = at_edge / len(inside) if len(inside) >= 20 else 0
+        if (full and len(wide) > 0.05 * len(full)) or edge_share > 0.7:
+            say("FAIL", f"Text is justified ({edge_share:.0%} of lines end exactly at the margin, {len(wide)} visibly stretched); APA text is left-aligned with a ragged right edge")
+        elif len(wide) >= 3:
+            say("WARN", f"Some paragraphs look justified (stretched lines on pages {span(sorted(set(wide)))}); use left alignment")
+        elif full:
+            say("PASS", "Text is left-aligned")
 
     # --- tables and figures ----------------------------------------------
     text_main = " ".join(l["text"] for p in main for l in body_lines(p) if not LEADER.search(l["text"]))
@@ -360,8 +434,12 @@ def check(pdf):
         say("PASS", "Every citation has a reference and every reference is cited")
 
     # --- appendices -------------------------------------------------------
-    letters = [m.group(1) for p in pages[rp["n"] - 1:] for l in body_lines(p)
-               if l["bold"] and (m := re.fullmatch(r"Appendix ([A-Z])", l["text"]))]
+    apps = [(p["n"], m.group(1), m.group(2)) for p in pages[rp["n"] - 1:] for l in body_lines(p)
+            if l["bold"] and (m := re.fullmatch(r"Appendix ([A-Z])\b\s*[:.\-–—]?\s*(.*)", l["text"]))]
+    letters = [a for _, a, _ in apps]
+    inline = [f"p{n} 'Appendix {a}: {t[:25]}'" for n, a, t in apps if t]
+    if inline:
+        say("FAIL", f"Put 'Appendix A' alone on its line and the appendix title, also bold and centered, on the next line. Found: {'; '.join(inline[:3])}")
     if letters:
         exp = [chr(65 + i) for i in range(len(letters))]
         say("PASS" if letters == exp else "FAIL", f"Appendices {', '.join(letters)}" + ("" if letters == exp else " - letters out of order"))
