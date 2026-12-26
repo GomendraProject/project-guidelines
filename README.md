@@ -7,7 +7,11 @@ Formatting rules, a complete sample report and a format checker for undergraduat
 ## For students
 
 > **Check your report online:** https://apa7-checker.onrender.com
-> Upload your PDF and get a format report card: a score out of 100, a grade for each area (title page, page setup, citations and so on) and a list of exactly what to fix. Your file is deleted right after the check.
+> Upload your PDF and get a format report card: a score out of 100, a grade for each area (title page, page setup, citations and so on) and a list of exactly what to fix. Each item says how to fix it in Word, links to the right section of the guidelines, and can show you the page with the problem outlined. Your file is deleted right after the check.
+>
+> You can also upload the .docx: that checks your Word settings (page, font, spacing, headings) exactly, but only the PDF gets the full check.
+>
+> **Save report card as PDF** keeps a copy with a verification code. If your supervisor asks for the card, hand in that PDF with the same report file you checked: the code matches only that exact file and score.
 >
 > The score counts each passed check as 1, each *Check* (warning) as ½ and each *Fail* as 0. It measures format only, not your project mark.
 
@@ -102,16 +106,19 @@ Go through the checklist in Section 13 of the guidelines. Then make sure the che
   ```bash
   for f in submissions/*.pdf; do echo "== $f"; python3 tools/apa7check.py "$f" | grep -E "FAIL|WARN|fail,"; done
   ```
+- **Verify a student's report card** at https://apa7-checker.onrender.com/verify: upload the submitted PDF and type the score and code from the card. It confirms the card was issued for exactly that file, so a student can't edit the score or check one file and submit another.
+- **False alarms** students report with the "Wrong? Tell us" link arrive as GitHub issues labelled `false-alarm` (the message only, never the file).
 - What it checks: every rule in the guide is listed in [tools/RULES.md](tools/RULES.md), each marked as checked (FAIL), estimated (WARN) or left to you (manual). In short:
   - **Page setup:** paper, margins (not narrower and not wider), the allowed fonts and sizes, one font, black text, double spacing everywhere, no extra space around paragraphs and headings, left alignment, first-line indent, page numbers, no running head.
   - **Front matter:** title page content (date written in full, course code, no roll numbers, no logo, no "Submitted by"), abstract (length, one paragraph, no indent, no citations), keywords (three to five), a table of contents whose page numbers match.
   - **Headings:** chapter and section numbering, level formats (size, bold/italic, flush left, title case), at least two sub-sections, no heading stranded at a page bottom.
   - **Tables, figures, equations, code:** label form, titles, numbering (with appendix letters), mentions, notes, long code in the body.
-  - **Citations and references:** each citation matched to a reference and back, "&" and "and", et al., references in order, format, italics and sentence case.
+  - **Citations and references:** each citation matched to a reference and back, "&" and "and", et al., references in order, format, italics and sentence case. Every DOI is looked up online (a made-up DOI fails) and reference links are tested (dead links warn). References without a DOI or link can't be verified this way.
   - **Wording (warnings):** abbreviations, contractions, Latin abbreviations, British spelling, number style, statistics, quotations without page numbers.
   - **Writing quality (warnings):** sentences over 40 words, heavy passive voice, wordy phrases ("in order to"), filler words, informal words and clichés ("nowadays", "plays a vital role"), repeated words, three sentences in a row that start the same way. These are surface patterns: they cannot tell whether the argument makes sense.
-  - **Appendices and checklist:** appendix labels, order of mention, GitHub URL, AI-use disclosure.
-- It reads layout from the PDF, so unusual exports can confuse it. It has been tested on the sample, a planted-mistake copy, and two real student reports (one from Microsoft Word, one from LibreOffice). Check the first few real submissions by hand against what it reports.
+  - **Appendices and checklist:** appendix labels, order of mention, GitHub URL, AI-use disclosure, and whether the report mentions each topic Section 1 asks for (problem statement, feasibility, testing and so on).
+  - **Images:** pictures under 150 ppi (blurry when printed).
+- It reads layout from the PDF, so unusual exports can confuse it. It has been tested on the sample, a planted-mistake copy, and three real student reports. Check the first few real submissions by hand against what it reports.
 - Scanned or image-only PDFs can't be checked. The checker says so when it gets one.
 
 ---
@@ -122,7 +129,8 @@ Go through the checklist in Section 13 of the guidelines. Then make sure the che
 out/      Finished documents (docx + pdf). This is what students use.
 src/      Document sources (docx-js): apa.js (APA helpers), sample.js, guideline.js, build.sh
 assets/   Diagrams (Mermaid .mmd sources and rendered .png) and sample-page images used in the guide
-tools/    apa7check.py (checker), test.sh (checker self-test), docx_to_pdf.py (LibreOffice converter)
+tools/    apa7check.py (PDF checker), docxcheck.py (Word-settings checker), test.sh (self-test),
+          regress.sh (compare with a private collection of real reports), docx_to_pdf.py (LibreOffice converter)
 web/      app.py (upload page for the checker), smoke.sh (Docker smoke test)
 Dockerfile, render.yaml   Hosting the web checker on Render
 ```
@@ -137,7 +145,9 @@ cd src && npm install && ./build.sh
 
 **Test the checker:** `tools/test.sh`. The sample must pass. A copy with planted mistakes must fail on each of them: 1.15 spacing, no first-line indent, justified text, a missing chapter label, a wrong chapter title, "Table 3.1", a "Figure 1:" label with a colon, a date without its day, a title-case reference title, "et al." inside a reference, and a citation whose year doesn't match its reference.
 
-**Web checker:** `web/app.py` is a small Flask page that runs `tools/apa7check.py` on an uploaded PDF. It deletes the file straight away and stores nothing. To run it locally, `web/smoke.sh` builds the Docker image and tests it: health check, the sample passes, the guide fails, a non-PDF is rejected, and a damaged PDF is rejected. Uploads over 20 MB are refused, and a check times out after 90 seconds.
+**Real reports:** `tools/regress.sh` runs the checker on every report in a private collection (default `../apa7-corpus`, never in this public repo) and shows any line that changed since the saved output. Run it after every checker change; `--update` saves the new output once you've reviewed the diff.
+
+**Web checker:** `web/app.py` is a small Flask page that runs `tools/apa7check.py` (or `docxcheck.py` for a .docx) on an upload and shows the report card. It deletes the file straight away and stores nothing; page previews are made during the request and sent inside the page. At most two checks run at once (the free plan has a tenth of a CPU); others wait up to 30 seconds, then get a "busy" message. Verification codes are an HMAC of the file's SHA-256 and the score, keyed by the `CARD_SECRET` environment variable (generated by `render.yaml`; if it is missing, codes stop matching after a restart). `web/smoke.sh` builds the Docker image and tests it: health, sample passes, guide fails, fixes, previews, .docx upload, verification, a non-PDF and a damaged PDF. Uploads over 20 MB are refused, and a check times out after 120 seconds.
 
 It is hosted on Render's free plan from `render.yaml` (Docker, Singapore region). Free services sleep after 15 idle minutes, so the app pings its own `/health` page every 10 minutes (using `RENDER_EXTERNAL_URL`, which Render sets). That keeps it awake, using about 744 of the free 750 hours a month. Don't put other free services in the same Render workspace. The app must run as one gunicorn worker so that the ping runs only once.
 

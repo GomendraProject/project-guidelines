@@ -1,11 +1,17 @@
 """Web front end for tools/apa7check.py: upload a PDF, get a format report card."""
-import datetime, os, re, subprocess, sys, tempfile, threading, time, urllib.request
+import base64, datetime, hashlib, hmac, os, re, secrets, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 from pathlib import Path
 from flask import Flask, request, render_template_string
 
 CHECKER = Path(__file__).resolve().parent.parent / "tools" / "apa7check.py"
 MAX_MB = 20
 REPO = "https://github.com/GomendraProject/project-guidelines"
+GUIDE = REPO + "/raw/main/out/APA7-Project-Report-Guidelines.pdf"
+BUSY = threading.BoundedSemaphore(2)   # 0.1 CPU on the free plan: more parallel checks just time out
+SECRET = os.environ.get("CARD_SECRET", "").encode()
+if not SECRET:
+    SECRET = secrets.token_bytes(32)
+    print("CARD_SECRET not set: verification codes stop working after a restart", flush=True)
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_MB * 1024 * 1024
 
@@ -19,13 +25,51 @@ RULES = [
                       r"Informal|Repeated words|Three sentences)"),
     ("Page setup", r"^Page numbers|[Rr]unning head"),
     ("Contents and headings", r"[Cc]ontents"),
-    ("Appendices and checklist", r"Appendi|GitHub|AI tools"),
+    ("Appendices and checklist", r"Appendi|GitHub|AI tools|^Content the guide expects"),
     ("Title page", r"[Tt]itle page|^Title "),
     ("Abstract and keywords", r"[Aa]bstract|[Kk]eyword"),
-    ("Tables, figures and code", r"\bTable \w+|\bFigure \w+|table labels|figure labels|tables|figures|Note\.|equation|code listing"),
+    ("Tables, figures and code", r"\bTable \w+|\bFigure \w+|table labels|figure labels|tables|figures|Note\.|equation|code listing|^Low-resolution"),
     ("Citations and references", r"[Cc]itation|[Rr]eference|cited|et al|DOI|'&'|Wikipedia|Retrieved"),
     ("Contents and headings", r"[Hh]eading|Chapter|sub-section|Parts are out of order"),
     ("Page setup", r"."),
+]
+# message pattern -> (guide section, PDF page of the guide, what to do in Word); first match wins
+FIXES = [
+    (r"^British", "5.2", 7, "Review, Language, Set Proofing Language: English (United States), then accept Word's spelling suggestions."),
+    (r"^(?:Long sentences|Passive|Wordy|Filler|Informal|Repeated words|Three sentences|Contractions|Exclamation|Refer to yourself|Emojis|Latin|Refer to tables|Sentences starting|Two spaces)",
+     "5.2", 7, "Rewrite the sentences listed. Review, Editor in Word points out many of them as you type."),
+    (r"^Abbreviations", "5.4", 7, "Write the term in full the first time, with the abbreviation in parentheses: graphical user interface (GUI). Then use the abbreviation."),
+    (r"^(?:Numbers|Statistics)", "5.5", 8, "Words for zero to nine (three users), numerals from 10 (12 users); numerals always with units (5 ms) and statistics."),
+    (r"^Quotations", "5.6", 8, "Add the page or paragraph number to the citation: (Author, 2020, p. 47). Quotes of 40 words or more go in an indented block without quotation marks."),
+    (r"^Page numbers?", "2", 4, "Insert, Page Number, Top of Page, Plain Number 3. Then Page Number, Format Page Numbers: 1, 2, 3 and Start at 1. Delete section breaks that restart the numbering or switch to i, ii, iii."),
+    (r"[Rr]unning head", "2", 4, "Double-click the header and delete the running head; student papers have only the page number."),
+    (r"AI tools", "10", 14, "Add a short paragraph to Methodology naming the AI tools you used and what for, or saying you used none."),
+    (r"GitHub", "13", 15, "Add the repository address (https://github.com/user/project) in the Implementation chapter."),
+    (r"^Content the guide expects", "1", 3, "Add a section on each missing topic; Section 1 lists what each chapter should contain."),
+    (r"[Tt]able of contents", "1", 3, "References, Table of Contents, Custom Table of Contents, Show levels: 2. After editing, right-click it and choose Update Field, Update entire table."),
+    (r"^\d+ headings|^\d+ unnumbered bold|[Hh]eadings? (?:must|may|are)|[Hh]eading|^Chapter|^A section with sub-sections|Parts are out of order", "5.1", 6,
+     "Use the Heading 1, 2 and 3 styles (Home, Styles) instead of formatting by hand, and set them up once as in Section 11: 12 pt, bold, black, no extra spacing."),
+    (r"^DOIs", "8.2", 11, "Copy each DOI from the publisher's page, or search the title at search.crossref.org. Write it as https://doi.org/10.xxxx/xxxx. If you can't find the work, don't cite it."),
+    (r"^Reference links", "8.2", 11, "Open each link. Use the current address, or an archived copy from web.archive.org with its date."),
+    (r"^Low-resolution", "6.1", 9, "Insert the original screenshot file (Insert, Pictures) instead of pasting a resized copy. In File, Options, Advanced, tick 'Do not compress images in file'."),
+    (r"code listing", "6.2", 10, "Move the full listing to an appendix; keep only the few lines you explain in the text."),
+    (r"equation", "6.3", 10, "Put the equation number in parentheses at the right margin, for example with a borderless three-column table."),
+    (r"[Kk]eyword", "4", 6, "Type 'Keywords:' in italics, indent the line 0.5 inch (1.27 cm), list 3-5 keywords separated by commas, no full stop at the end."),
+    (r"[Aa]bstract", "4", 6, "One paragraph of 150-250 words, not indented, double spaced, no citations. Heading 'Abstract' bold and centered."),
+    (r"[Tt]itle page|^Title ", "3", 5, "Copy the title page from the sample Word file and replace the text. Remove logos, borders, labels like 'Submitted by', and any extra lines."),
+    (r"[Tt]able labels|[Ff]igure labels|'Table |'Figure |\bTable \d|\bFigure \d|tables|figures", "6", 8,
+     "Label line: 'Table 1' in bold, alone, flush left, no colon. Next line: the title in italic title case. Number straight through the report and mention each one in the text before it appears."),
+    (r"[Cc]itation|cited|et al|'&'|Cite", "7", 10, "Parenthetical: (Author, 2020). Narrative: Author (2020). Use 'and' in a sentence and '&' inside parentheses. Three or more authors: first author et al."),
+    (r"[Rr]eference|Bibliography|Wikipedia|Retrieved", "8.1", 11, "Select the list, Paragraph, Special: Hanging, 1.27 cm, double spacing, no numbers or bullets. Sort A to Z with Home, Sort."),
+    (r"Appendi", "9", 14, "Start each appendix on a new page: 'Appendix A' bold and centered, its title on the next line bold and centered. Mention each appendix in the text."),
+    (r"Paper size|landscape", "2", 4, "Layout, Size, A4. Keep pages portrait unless a table cannot fit."),
+    (r"[Ff]ont", "2", 4, "Right-click the Normal style (Home, Styles), Modify: Times New Roman 12 (or another allowed font). Then select all text (Ctrl+A) and press Ctrl+Space to clear manual font changes."),
+    (r"[Cc]olou?red", "2", 4, "Select the text, Font Color, Automatic. For links, change the Hyperlink style's colour to Automatic."),
+    (r"margin", "2", 4, "Layout, Margins, Normal: 2.54 cm (1 inch) on every side. Check that no table or picture sticks out past the margin."),
+    (r"[Ll]ine spacing|double spaced|less than double", "2", 4, "Select all (Ctrl+A), Paragraph settings, Line spacing: Double, Spacing Before and After: 0 pt."),
+    (r"[Ee]xtra space|space before|space after|spacing before", "2", 4, "Select all (Ctrl+A), Paragraph settings, Spacing Before and After: 0 pt. Don't add blank lines between paragraphs."),
+    (r"indent", "5.2", 7, "Modify the Normal style, Format, Paragraph, Special: First line, 1.27 cm (0.5 inch). Don't indent with Tab or spaces."),
+    (r"[Jj]ustified", "5.2", 7, "Select the text and press Ctrl+L (Align Left). APA text has a ragged right edge."),
 ]
 GRADES = [(90, "A"), (80, "B"), (70, "C"), (60, "D"), (0, "F")]
 
@@ -43,6 +87,71 @@ def score(rows):
     pts = sum(weight(m) if s == "PASS" else 0.5 if s == "WARN" else 0 for s, m in rows)
     pct = round(100 * pts / n) if n else 0
     return pct, next(g for floor, g in GRADES if pct >= floor)
+
+
+def fix_for(msg):
+    return next((dict(sec=sec, page=pg, steps=steps) for pat, sec, pg, steps in FIXES if re.search(pat, msg)), None)
+
+
+def card_code(digest, pct):
+    """Ties a card to one file and one score: HMAC over the PDF's SHA-256 and the score."""
+    mac = hmac.new(SECRET, f"{digest}|{pct}".encode(), hashlib.sha256).digest()
+    c = base64.b32encode(mac).decode()[:12]
+    return f"{c[:4]}-{c[4:8]}-{c[8:]}"
+
+
+def locate(pdf, rows, limit=8):
+    """Message -> {page, img (data URI), box (% of page) or None} for messages that name a page.
+    shortcut: thumbnails are rendered during the request (about 1 s a page on 0.1 CPU), so only the first `limit` pages."""
+    where, pages = {}, {}
+    for s, m in rows:
+        if s not in ("FAIL", "WARN"):
+            continue
+        n = re.search(r"\bp(\d+)\b|\bpages? (\d+)|\bon page (\d+)", m)
+        if not n:
+            continue
+        n = int(next(g for g in n.groups() if g))
+        if n not in pages:
+            if len(pages) >= limit:
+                continue
+            jpg = subprocess.run(["pdftoppm", "-f", str(n), "-l", str(n), "-r", "45", "-gray", "-jpeg", "-jpegopt", "quality=70", pdf],
+                                 capture_output=True, timeout=30).stdout
+            box = subprocess.run(["pdftotext", "-bbox", "-f", str(n), "-l", str(n), pdf, "-"], capture_output=True, text=True, timeout=30).stdout
+            pages[n] = (base64.b64encode(jpg).decode() if jpg else None, box)
+        img, box = pages[n]
+        if img:
+            where[m] = dict(page=n, img="data:image/jpeg;base64," + img, box=find_box(box, m))
+    return where
+
+
+def find_box(bbox_html, msg):
+    """Outline the first quoted snippet in the message ('...') on the page, as percentages."""
+    q = re.search(r"'([^']{4,})'", msg)
+    size = re.search(r'<page width="([\d.]+)" height="([\d.]+)"', bbox_html)
+    if not q or not size:
+        return None
+    norm = lambda t: re.sub(r"\W", "", t.lower())
+    want = [norm(w) for w in q.group(1).replace("...", " ").split() if norm(w)][:3]
+    words = [(float(a), float(b), float(c), float(d), norm(html_unescape(t)))
+             for a, b, c, d, t in re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>', bbox_html)]
+    W, H = float(size.group(1)), float(size.group(2))
+    for i in range(len(words) - len(want) + 1):
+        run = words[i:i + len(want)]
+        if want and all(w[4].startswith(x) or x.startswith(w[4]) for w, x in zip(run, want) if w[4]):
+            x0, y0 = min(w[0] for w in run), min(w[1] for w in run)
+            x1, y1 = max(w[2] for w in run), max(w[3] for w in run)
+            return dict(l=100 * x0 / W - 1, t=100 * y0 / H - 0.6, w=100 * (x1 - x0) / W + 2, h=100 * (y1 - y0) / H + 1.2)
+    return None
+
+
+def html_unescape(t):
+    return t.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&#39;", "'")
+
+
+def wrong_link(msg):
+    q = urllib.parse.urlencode({"title": "False alarm: " + msg[:70], "labels": "false-alarm",
+                                "body": f"The checker said:\n\n> {msg}\n\nWhy this is wrong (what the report actually has):\n\n"})
+    return f"{REPO}/issues/new?{q}"
 
 
 def report_card(rows):
@@ -125,6 +234,17 @@ details .area{margin-top:.8rem}
   font:700 .62rem/1.2 var(--sans);letter-spacing:.06em;text-align:center;transform:rotate(-12deg);filter:url(#ink);opacity:.85;
   box-shadow:inset 0 0 0 4px var(--paper),inset 0 0 0 5.5px #2C4A9A}
 .again{margin-top:1.8rem;font-size:.95rem}
+.again button{margin-right:1rem}
+.how{margin:.25rem 0 0;font-size:.92rem;color:var(--soft)} .how b{color:var(--ink);font-weight:600}
+.tools{display:flex;flex-wrap:wrap;gap:.2rem 1.2rem;align-items:flex-start;margin-top:.2rem;font-size:.88rem}
+.where summary{font:600 .88rem var(--sans);color:var(--ink)}
+.thumb{position:relative;display:inline-block;margin:.4rem 0;border:1px solid #AFC1DE;box-shadow:0 4px 12px -6px #1D2B6455;max-width:100%}
+.thumb img{display:block;width:300px;max-width:100%;height:auto}
+.box{position:absolute;border:2.5px solid var(--red);border-radius:40%/30%;box-shadow:0 0 0 3px #B4232A22}
+.wrong{color:var(--soft)}
+.code{font-size:.85rem;color:var(--soft);margin:1rem 0 0;overflow-wrap:anywhere} .code b{color:var(--ink);letter-spacing:.06em}
+.field{font:1rem var(--sans);padding:.45rem .6rem;border:1px solid #AFC1DE;border-radius:4px;max-width:16rem}
+.ok{border-left:4px solid var(--green);background:#EAF6EF;padding:.8rem 1rem;margin:1.2rem 0 0;font-weight:600}
 @media (max-width:40rem){.sheet{padding:1.6rem 1rem 1.4rem 2.6rem;background-image:linear-gradient(90deg,transparent 1.8rem,var(--margin) 1.8rem,var(--margin) calc(1.8rem + 1px),transparent calc(1.8rem + 1px)),repeating-linear-gradient(180deg,transparent 0 calc(1.75rem - 1px),var(--rule) calc(1.75rem - 1px) 1.75rem)}
   .head{flex-direction:column-reverse} .stamp{align-self:flex-end} .result{gap:1rem} .grade{width:5.6rem;height:5.6rem;font-size:3.4rem}
   table{font-size:.9rem} th,td{padding:.35rem .25rem} td.n,th.n{width:auto} .remark{flex-direction:column;align-items:flex-start}}
@@ -141,7 +261,7 @@ details .area{margin-top:.8rem}
  <div class="head">
   <div>
    <h1>APA 7 Format Report Card</h1>
-   <p class="meta"><b>Report:</b> {{ name }}<br><b>Pages:</b> {{ pages }}<br><b>Checked on:</b> {{ today }}</p>
+   <p class="meta"><b>Report:</b> {{ name }}<br><b>Pages:</b> {{ pages }}<br><b>Checked on:</b> {{ today }}{% if partial %}<br><b>Word file:</b> settings only; upload the PDF for the full check{% endif %}</p>
   </div>
   <div class="stamp {{ stamp.color }}" role="img" aria-label="Stamp: {{ stamp.text }}">{{ stamp.text }}<span>{{ stamp.sub }}</span></div>
  </div>
@@ -158,8 +278,14 @@ details .area{margin-top:.8rem}
  {% if fails or warns %}
  <section class="fixes"><h2>Corrections</h2>
   <p class="fine">Fix every <b>Fail</b>. A <b>Check</b> is the checker's best guess: read the text it points to and decide. One mistake can show up more than once, so fix the first item in each area and check again.</p>
+  {% set ns = namespace(shown=[]) %}
   {% for a in card if a.fails or a.warns %}<div class="area"><h3>{{ a.name }}</h3><ul>
-   {% for s, m in a.rows|sort(attribute=0) if s != "PASS" %}<li><span class="mark {{ s }}">{{ "Fail" if s == "FAIL" else "Check" }}</span><span>{{ m }}</span></li>{% endfor %}
+   {% for s, m in a.rows|sort(attribute=0) if s != "PASS" %}{% set fx = fixes.get(m) %}{% if fx and fx.steps in ns.shown %}{% set fx = None %}{% elif fx %}{% set ns.shown = ns.shown + [fx.steps] %}{% endif %}{% set loc = where.get(m) %}<li><span class="mark {{ s }}">{{ "Fail" if s == "FAIL" else "Check" }}</span><div>
+    <span>{{ m }}</span>
+    {% if fx %}<p class="how"><b>How to fix:</b> {{ fx.steps }} <a href="{{ guide }}#page={{ fx.page }}" target="_blank" rel="noopener">Guide, Section {{ fx.sec }}</a></p>{% endif %}
+    <div class="tools noprint">{% if loc %}<details class="where"><summary>Show page {{ loc.page }}</summary><div class="thumb"><img src="{{ loc.img }}" alt="Page {{ loc.page }} of your report"{% if loc.box %} ><span class="box" style="left:{{ '%.1f'|format(loc.box.l) }}%;top:{{ '%.1f'|format(loc.box.t) }}%;width:{{ '%.1f'|format(loc.box.w) }}%;height:{{ '%.1f'|format(loc.box.h) }}%"></span{% endif %}></div></details>{% endif %}
+    <a class="wrong" href="{{ wrong(m) }}" target="_blank" rel="noopener">Wrong? Tell us</a></div>
+   </div></li>{% endfor %}
   </ul></div>{% endfor %}
  </section>
  {% endif %}
@@ -172,14 +298,28 @@ details .area{margin-top:.8rem}
   <p>{{ stamp.remark }} This is a format score only, not your project mark: it cannot judge your writing, your content, or your sources.</p>
   <div class="sign"><div class="seal" aria-hidden="true">APA<br>7th ed.<br>CHECKED</div>Format checker</div>
  </div>
- <p class="again noprint"><a href="/">Check another report</a> · <a href="{{ repo }}">Guidelines and sample report</a></p>
+ <p class="code">Verification code <b>{{ code }}</b> for this file (SHA-256 {{ digest[:12] }}…) and score {{ pct }}. Your supervisor can confirm it at {{ request.host_url }}verify.</p>
+ <p class="again noprint"><button type="button" onclick="document.querySelectorAll('details').forEach(d=>d.open=true);window.print()">Save report card as PDF</button>
+  <a href="/">Check another report</a> · <a href="{{ repo }}">Guidelines and sample report</a></p>
+{% elif verify %}
+ <h1>Verify a report card</h1>
+ <p class="lede">Upload the student's submitted PDF and type the score and verification code from their report card. The code matches only that exact file and score.</p>
+ <form class="form" method="post" action="/verify" enctype="multipart/form-data">
+  <label for="pdf">Submitted report (PDF)</label>
+  <div class="drop"><input id="pdf" type="file" name="pdf" accept="application/pdf,.pdf,.docx" required></div>
+  <label for="score">Score on the card</label><input id="score" name="score" inputmode="numeric" pattern="\d{1,3}" required class="field">
+  <label for="code">Verification code</label><input id="code" name="code" required class="field" placeholder="ABCD-EFGH-IJKL">
+  <div><button type="submit">Verify</button></div>
+ </form>
+ {% if verdict %}<p class="{{ 'ok' if verdict.ok else 'error' }}" role="alert">{{ verdict.text }}</p>{% endif %}
+ <p class="again"><a href="/">Check a report</a></p>
 {% else %}
  <h1>APA 7 Format Report Card</h1>
  <p class="lede">Upload your project report as a PDF. You get a format score, a grade for each area, and a list of exactly what to fix. Read the <a href="{{ repo }}">guidelines and sample report</a> first.</p>
  <form class="form" method="post" action="/" enctype="multipart/form-data" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Checking your report…'">
-  <label for="pdf">Your report (PDF, up to {{ max_mb }} MB)</label>
-  <div class="drop"><input id="pdf" type="file" name="pdf" accept="application/pdf,.pdf" required><button type="submit">Check my report</button></div>
-  <p class="fine">Export from Word with File, Save As, PDF. Scanned PDFs can't be checked. Your file is deleted as soon as the check finishes; nothing is stored.</p>
+  <label for="pdf">Your report (PDF or Word, up to {{ max_mb }} MB)</label>
+  <div class="drop"><input id="pdf" type="file" name="pdf" accept="application/pdf,.pdf,.docx" required><button type="submit">Check my report</button></div>
+  <p class="fine">Upload the PDF for the full check (export from Word with File, Save As, PDF). A Word file checks your page, font, spacing and heading settings exactly, but not the title page, contents, page numbers or references. Scanned PDFs can't be checked. Your file is deleted as soon as the check finishes; nothing is stored.</p>
  </form>
  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% endif %}
@@ -207,33 +347,70 @@ def index():
     return page()
 
 
+def run_check(f, d):
+    """Save the upload in d and run the right checker. -> (rows, path, digest, partial) or an error response."""
+    path = os.path.join(d, "upload")
+    f.save(path)
+    with open(path, "rb") as fh:
+        data = fh.read()
+    head, digest = data[:5], hashlib.sha256(data).hexdigest()
+    if head == b"%PDF-":
+        cmd, partial = [sys.executable, str(CHECKER), path], False
+    elif head[:2] == b"PK" and f.filename.lower().endswith(".docx"):
+        cmd, partial = [sys.executable, str(CHECKER.with_name("docxcheck.py")), path], True
+    else:
+        return page(error=f"{f.filename} is not a PDF or Word (.docx) file. Export your report from Word as PDF."), 400
+    if not BUSY.acquire(timeout=30):
+        return page(error="The checker is busy with other reports. Try again in a minute."), 503
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=d)
+    except subprocess.TimeoutExpired:
+        return page(error="The check took too long. Is the file very large or full of images?"), 500
+    finally:
+        BUSY.release()
+    rows = [(l[1:5], l[7:]) for l in r.stdout.splitlines() if l[:1] == "[" and l[1:5] in ("PASS", "WARN", "FAIL", "INFO")]
+    if not any(" fail, " in l for l in r.stdout.splitlines()):  # checker crashed: damaged, encrypted or unusual file
+        app.logger.warning("checker error: %s", r.stderr[-500:])
+        return page(error="This file could not be read. Is it password-protected or damaged? Re-export it from Word and try again."), 422
+    return rows, path, digest, partial
+
+
 @app.post("/")
 def check():
     f = request.files.get("pdf")
     if not f or not f.filename:
-        return page(error="Choose a PDF file first."), 400
+        return page(error="Choose your report file first."), 400
     with tempfile.TemporaryDirectory() as d:
-        path = os.path.join(d, "report.pdf")
-        f.save(path)
-        with open(path, "rb") as fh:
-            if fh.read(5) != b"%PDF-":
-                return page(error=f"{f.filename} is not a PDF. Export your report from Word as PDF."), 400
-        try:
-            r = subprocess.run([sys.executable, str(CHECKER), path], capture_output=True, text=True, timeout=90, cwd=d)
-        except subprocess.TimeoutExpired:
-            return page(error="The check took too long. Is the PDF very large or full of images?"), 500
-    rows = [(l[1:5], l[7:]) for l in r.stdout.splitlines() if l[:1] == "[" and l[1:5] in ("PASS", "WARN", "FAIL", "INFO")]
-    summary = [l for l in r.stdout.splitlines() if " fail, " in l]
-    if not summary:  # checker crashed: damaged, encrypted or unusual PDF
-        app.logger.warning("checker error: %s", r.stderr[-500:])
-        return page(error="This PDF could not be read. Is it password-protected or damaged? Re-export it from Word and try again."), 422
+        res = run_check(f, d)
+        if not isinstance(res[0], list):
+            return res
+        rows, path, digest, partial = res
+        where = {} if partial else locate(path, rows)
     fails = sum(s == "FAIL" for s, _ in rows)
     warns = sum(s == "WARN" for s, _ in rows)
     pct, grade = score(rows)
     pages = next((m.split()[0] for s, m in rows if s == "INFO" and m.endswith(" pages")), "?")
     return page(card=report_card(rows), pct=pct, grade=grade, fails=fails, warns=warns, passes=sum(weight(m) for s, m in rows if s == "PASS"),
-                stamp=stamp_for(fails, warns), name=f.filename, pages=pages,
-                today=datetime.date.today().strftime("%B %-d, %Y"))
+                stamp=stamp_for(fails, warns), name=f.filename, pages=pages, partial=partial,
+                fixes={m: fix_for(m) for _, m in rows}, where=where, wrong=wrong_link, guide=GUIDE,
+                digest=digest, code=card_code(digest, pct), today=datetime.date.today().strftime("%B %-d, %Y"))
+
+
+@app.get("/verify")
+def verify_form():
+    return page(verify=True)
+
+
+@app.post("/verify")
+def verify():
+    f, score_in, code = request.files.get("pdf"), request.form.get("score", "").strip(), request.form.get("code", "").strip().upper()
+    if not f or not score_in.isdigit() or not code:
+        return page(verify=True, verdict=dict(ok=False, text="Give the PDF, the score and the code.")), 400
+    digest = hashlib.sha256(f.read()).hexdigest()
+    ok = hmac.compare_digest(card_code(digest, int(score_in)), code)
+    text = (f"Genuine: this report card (score {score_in}) was issued for exactly this file." if ok else
+            "No match. The file was changed after the check, or the score or code on the card is not the one the checker gave.")
+    return page(verify=True, verdict=dict(ok=ok, text=text))
 
 
 @app.errorhandler(413)

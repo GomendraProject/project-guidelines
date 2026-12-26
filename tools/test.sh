@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 tools/apa7check.py out/APA7-Sample-Project-Report.pdf >/dev/null || { echo "sample should pass"; exit 1; }
+python3 tools/docxcheck.py out/APA7-Sample-Project-Report.docx >/dev/null || { echo "sample .docx should pass"; exit 1; }
 R=$PWD; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 (cd "$T" && mkdir x && cd x && unzip -q "$R/out/APA7-Sample-Project-Report.docx" \
   && sed -i -e 's/Krasner &amp; Pope, 1988/Krasner \&amp; Pope, 1989/' -e 's/Chapter 4: System Analysis/System Analysis/g' \
@@ -17,4 +18,8 @@ for want in "drawing, logo or border" "supervisor's name alone" "look like title
 done
 if grep -qF "not checked online" <<<"$out"; then echo "(offline: DOI check skipped)"
 else grep -qF "DOI 10.1080/10447310899999999 does not exist" <<<"$out" || { echo "missed: made-up DOI"; exit 1; }; fi
+dout=$(python3 tools/docxcheck.py "$T/b.docx" || true)
+for want in "Line spacing is not double" "first-line indent" "Text is justified"; do
+  grep -qF "$want" <<<"$dout" || { echo "docx check missed: $want"; exit 1; }
+done
 echo "ok"

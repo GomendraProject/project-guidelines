@@ -422,6 +422,8 @@ def check(pdf):
                 continue
             t = l["text"]
             m = re.match(r"Chapter (\d+)\s*:?\s*(.*)", t)
+            if m and re.search(r"[A-Za-z)]\s*\d{1,3}$", t):
+                continue     # a contents entry without dot leaders ('Chapter 1: Introduction1')
             if m:
                 n = int(m.group(1))
                 chapters.append(n)

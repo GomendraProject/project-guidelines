@@ -7,3 +7,6 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     autoDeploy: true
+    envVars:
+      - key: CARD_SECRET      # signs report-card verification codes; must survive restarts
+        generateValue: true
