@@ -4,8 +4,9 @@
 Usage: python3 apa7check.py report.pdf
 Needs only poppler (pdftohtml). Exit code 1 if any check FAILs.
 
-Checks layout and structure a machine can see. It cannot judge writing,
-sentence-case titles, bias-free language, or whether a citation is apt.
+Checks layout, structure, and wording rules a machine can see; tools/RULES.md
+lists every rule of the guide and whether it is checked (FAIL), estimated
+(WARN), or left to the supervisor (manual: writing quality, content, plagiarism).
 """
 import html, re, statistics, subprocess, sys
 from collections import Counter
@@ -13,6 +14,40 @@ from collections import Counter
 MARGIN, TOL = 72.0, 6.0          # 1 inch in points, tolerance
 LEADER = re.compile(r"\.{4,}|…{2,}|(\. ){3,}")  # dot leaders in contents / list-of-figures pages
 PAGE_NO = re.compile(r"\d+|[ivxlcdm]+", re.I)
+# fonts the guide allows, with their required size (metric twins included)
+FONTS = [(r"Times|LiberationSerif|TeXGyreTermes|Tinos", 12, "Times New Roman 12"), (r"Calibri|Carlito", 11, "Calibri 11"),
+         (r"Arial|LiberationSans|Arimo|Helvetica", 11, "Arial 11"), (r"Georgia|Gelasio", 11, "Georgia 11"),
+         (r"LucidaSans", 10, "Lucida Sans Unicode 10")]
+MONO = re.compile(r"Courier|Consola|Mono|Menlo|Monaco|SourceCode|LucidaConsole|Cascadia", re.I)
+CHAPTERS = ["Introduction", "Literature Review", "Methodology", "System Analysis", "System Design", "Implementation",
+            "Testing and Evaluation", "Discussion", "Conclusion and Future Work"]
+ML_VARIANT = {4: "Data and Preprocessing", 5: "Model Design"}
+MINOR = set("a an the and but or nor for so yet as at by in of off on per to up via vs".split())
+
+
+def not_title_case(t):
+    """Words of four or more letters (and the first word) must be capitalised in title case."""
+    words = re.findall(r"[A-Za-z][\w'’]*", re.sub(r"^[\d.]+\s*|^Chapter \d+:\s*", "", t))
+    return [w for i, w in enumerate(words) if w[0].islower() and not any(c.isupper() or c.isdigit() for c in w[1:])
+            and (i == 0 or len(w) >= 4 or w.lower() not in MINOR)]
+
+
+# abbreviations that are dictionary words or units, so APA needs no definition
+KNOWN_ABBR = set("""HTML URL URLs HTTP HTTPS CSS SQL API APIs PDF USB CPU GPU RAM ROM OK AM PM US UK ID IDs TV PC DNA FAQ
+    GB MB KB TB GHz MHz IT IQ OS AI SD SE GET POST PUT PATCH DELETE AND OR NOT II III IV VI VII VIII IX XI XII""".split())
+BRITISH = re.compile(r"\b(colour\w*|behaviour\w*|favour\w*|honour\w*|neighbour\w*|labour\w*|centre[sd]?|metre[sd]?|catalogue[sd]?|"
+                     r"defence|licence|fulfil(ment|s)?|whilst|amongst|judgement|acknowledgement|programmes?|enrolment|grey|"
+                     r"modell(ed|ing)|labell(ed|ing)|travell(ed|ing)|cancell(ed|ing)|signall(ed|ing)|"
+                     r"(organi|recogni|authori|priori|minimi|maximi|summari|customi|initiali|normali|standardi|visuali|"
+                     r"reali|finali|categori|characteri|synchroni|seriali|utili|optimi|apologi|criticis|digiti|sanitis|tokeni|"
+                     r"anonymi|memori|emphasi|analy)s(e|ed|es|ing|ation|ations)\b)", re.I)
+UNITS = r"%|percent|ms|s|sec|seconds?|minutes?|hours?|days?|weeks?|months?|years?|GB|MB|KB|TB|GHz|MHz|cm|mm|px|pt|inch(es)?|times|x"
+SYMBOL = re.compile(r"Symbol|Wingding|CambriaMath|Math|OpenSymbol|Dingbat|STIX|ArialUnicode|Emoji", re.I)
+
+
+def family(f):
+    """'TimesNewRomanPS-BoldMT' -> 'TimesNewRoman'; 'Calibri,Bold' -> 'Calibri'."""
+    return re.sub(r"(PS)?MT$|PS$", "", re.split(r"[-,]", f.replace(" ", ""))[0])
 results = []                     # (status, message)
 
 
@@ -26,17 +61,17 @@ def pages_of(pdf):
     fonts, pages = {}, []
     for pm in re.finditer(r'<page number="(\d+)"[^>]*height="([\d.]+)" width="([\d.]+)">(.*?)</page>', xml, re.S):
         body = pm.group(4)
-        for f in re.finditer(r'<fontspec id="(\d+)" size="([\d.]+)" family="([^"]+)"', body):
-            fonts[f.group(1)] = (float(f.group(2)), f.group(3).split("+")[-1])
+        for f in re.finditer(r'<fontspec id="(\d+)" size="([\d.]+)" family="([^"]+)" color="([^"]+)"', body):
+            fonts[f.group(1)] = (float(f.group(2)), f.group(3).split("+")[-1], f.group(4).lower())
         runs = []
         for t in re.finditer(r'<text top="([\d.-]+)" left="([\d.-]+)" width="([\d.]+)" height="([\d.]+)" font="(\d+)">(.*?)</text>', body, re.S):
             raw = t.group(6)
             text = html.unescape(re.sub(r"<[^>]+>", "", raw))
             if not text.strip():
                 continue
-            size, fam = fonts[t.group(5)]
+            size, fam, color = fonts[t.group(5)]
             runs.append(dict(top=float(t.group(1)), left=float(t.group(2)), w=float(t.group(3)),
-                             h=float(t.group(4)), size=size, fam=fam, text=text,
+                             h=float(t.group(4)), size=size, fam=fam, color=color, text=text,
                              b="<b>" in raw, i="<i>" in raw))
         pages.append(dict(n=int(pm.group(1)), H=float(pm.group(2)), W=float(pm.group(3)), lines=merge(runs)))
     return pages
@@ -100,17 +135,46 @@ def check(pdf):
     else:
         say("FAIL", f"Paper size is {W:.0f} x {H:.0f} pt, not A4 (595 x 842)")
 
-    body = [l for p in pages for l in body_lines(p) if l["size"] >= 10]
+    odd = [p["n"] for p in pages if abs(p["W"] - W) > 4 or abs(p["H"] - H) > 4]
+    if odd:
+        say("WARN", f"Pages {span(odd)} have a different size or are landscape; use landscape only when a table cannot fit")
+
+    body = [l for p in pages for l in body_lines(p) if l["size"] >= 9]
     chars = Counter()
     for l in body:
         for r in l["runs"]:
             chars[(r["fam"], r["size"])] += len(r["text"])
     (fam, size), _ = chars.most_common(1)[0]
-    if re.search(r"Times|LiberationSerif|TeXGyreTermes", fam.replace(" ", ""), re.I):
-        say("PASS", f"Body font is {fam} (Times New Roman or a metric twin)")
+    bodyfam = family(fam)
+    allowed = next(((sz, name) for pat, sz, name in FONTS if re.search(pat, bodyfam, re.I)), None)
+    if allowed:
+        say("PASS", f"Body font is {fam} (allowed: {allowed[1]})")
+        say("PASS" if abs(size - allowed[0]) <= 0.6 else "FAIL", f"Body text size is {size:g} pt (needs {allowed[0]} for this font)")
     else:
-        say("FAIL", f"Body font is {fam}; the guide requires Times New Roman")
-    say("PASS" if abs(size - 12) <= 0.6 else "FAIL", f"Body text size is {size:g} pt (needs 12)")
+        say("FAIL", f"Body font is {fam}; use Times New Roman 12 (or Calibri 11, Arial 11, Georgia 11, Lucida Sans Unicode 10)")
+    other = Counter()
+    for l in body:
+        for r in l["runs"]:
+            if not MONO.search(r["fam"]) and not SYMBOL.search(r["fam"]) and family(r["fam"]) != bodyfam:
+                other[family(r["fam"])] += len(r["text"])
+    total = sum(chars.values())
+    mixed = [f"{f} ({n / total:.0%})" for f, n in other.most_common(3) if n > 0.01 * total]
+    if mixed:
+        say("WARN", f"More than one font: {bodyfam} plus {', '.join(mixed)}. Use one font throughout (text inside figure images may differ)")
+
+    colored, colored_head = set(), set()
+    for p in pages:
+        for l in body_lines(p):
+            if re.search(r"https?://|www\.|doi\.org", l["text"]):
+                continue  # links may keep their colour
+            for r in l["runs"]:
+                c = r["color"]
+                if r["text"].strip() and re.fullmatch(r"#[0-9a-f]{6}", c) and max(int(c[i:i + 2], 16) for i in (1, 3, 5)) > 0x40:
+                    (colored_head if l["bold"] else colored).add(p["n"])
+    if colored_head:
+        say("FAIL", f"Coloured headings or bold text on pages {span(sorted(colored_head))}; all text must be black")
+    if colored:
+        say("WARN", f"Coloured text on pages {span(sorted(colored))}; APA text is black")
 
     bad = []
     for p in pages:
@@ -158,6 +222,32 @@ def check(pdf):
     caps = [l["text"] for l in title if sum(c.isupper() for c in l["text"]) > 0.8 * sum(c.isalpha() for c in l["text"]) > 8]
     if caps:
         say("FAIL", f"Title is in capitals ('{caps[0][:40]}'); write it in title case")
+    elif title and not_title_case(" ".join(l["text"] for l in title)):
+        say("WARN", f"Title may not be in title case: '{not_title_case(' '.join(l['text'] for l in title))[0]}' should be capitalised")
+    tp_text = "\n".join(l["text"] for l in p1)
+    if title and re.match(r"(a\s+)?(project\s+)?report\s+on\b|project\s+report\b", title[0]["text"], re.I):
+        say("WARN", f"Title starts with '{title[0]['text'][:20]}'; the title should state the topic, not 'Report on'")
+    if title and title[0]["top"] < MARGIN + 2.5 * 2.3 * size:
+        say("WARN", "Title starts too high; begin it three or four double-spaced lines from the top")
+    if not re.search(r"(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}", tp_text):
+        say("FAIL", "Title page needs the submission date written in full, for example 'July 10, 2026'")
+    if not re.search(r"\b[A-Z]{2,5}\s?\d{3}[A-Z]?\s*:\s*\S", tp_text):
+        say("FAIL", "Title page needs the course code and name, for example 'CAP 499: Project Work'")
+    if not re.search(r"Department|School|Faculty", tp_text) or not re.search(r"University|College|Institute", tp_text):
+        say("WARN", "Title page should give the department and university")
+    if re.search(r"\(\s*\d{4,}\s*\)|\bRoll\b|\bReg(istration)?\.? No|\bSymbol No", tp_text, re.I):
+        say("FAIL", "Title page: no roll, registration or symbol numbers after names")
+    if re.search(r"Submitted\s+(by|to)", tp_text, re.I):
+        say("FAIL", "Title page: no 'Submitted by / Submitted to' block")
+    tg = [b["top"] - a["top"] for a, b in zip(p1, p1[1:]) if b["top"] > a["top"] + 3]
+    if sum(g < 2.15 * size for g in tg) >= 2:
+        say("FAIL", "The title page is not double spaced throughout")
+    try:
+        imgs = subprocess.run(["pdfimages", "-list", "-f", "1", "-l", "1", pdf], capture_output=True, text=True, timeout=30).stdout
+        if len(imgs.strip().splitlines()) > 2:
+            say("FAIL", "Title page has an image (logo or border); APA title pages are text only")
+    except (OSError, subprocess.SubprocessError):
+        pass
 
     ap, al = find_heading(pages, r"Abstract")
     if not ap:
@@ -165,7 +255,7 @@ def check(pdf):
     else:
         ok = centered(al, W) and first_line_of_page(ap, al)
         say("PASS" if ok else "FAIL", f"'Abstract' heading on page {ap['n']}" + ("" if ok else " is not centered at the top of a new page"))
-        words, kw = [], None
+        words, kw, abs_lines = [], None, []
         for p in pages[ap["n"] - 1:ap["n"] + 1]:
             for l in body_lines(p):
                 if p is ap and l["top"] <= al["top"]:
@@ -176,6 +266,7 @@ def check(pdf):
                 if l["bold"] and centered(l, W):
                     break
                 words += l["text"].split()
+                abs_lines.append(l)
             if kw or len(words) > 400:
                 break
         n = len(words)
@@ -184,15 +275,95 @@ def check(pdf):
             say("FAIL", "No 'Keywords:' line after the abstract")
         else:
             say("PASS" if kw["runs"][0]["i"] else "WARN", "Keywords line present" + ("" if kw["runs"][0]["i"] else ", but 'Keywords:' is not italic"))
+            kp = next(p for p in pages if any(x is kw for x in p["lines"]))
+            kl = body_lines(kp)
+            ktext = kw["text"]
+            for x in kl[kl.index(kw) + 1:]:
+                if abs(x["left"] - MARGIN) > TOL or x["bold"]:
+                    break
+                ktext += " " + x["text"]
+            kws = [k for k in re.sub(r"^Keywords\s*:", "", ktext).split(",") if k.strip()]
+            if not 3 <= len(kws) <= 5:
+                say("FAIL", f"Give three to five keywords (found {len(kws)})")
+            if ktext.rstrip().endswith("."):
+                say("FAIL", "No full stop at the end of the keywords")
+            if not 25 < kw["left"] - MARGIN < 50:
+                say("WARN", "Indent the Keywords line 0.5 inch")
+        if abs_lines:
+            if abs_lines[0]["left"] > MARGIN + TOL:
+                say("FAIL", "The abstract's first line is indented; the abstract is not indented")
+            right = max(l["right"] for l in abs_lines)
+            breaks = sum(1 for a, b in zip(abs_lines, abs_lines[1:]) if a["right"] < right - 40 and a["text"].rstrip()[-1:] in ".:?!")
+            if breaks:
+                say("FAIL", f"The abstract must be one paragraph (found {breaks + 1})")
+            if re.search(r"\([A-Z][\w&.,' -]+,\s*(\d{4}|n\.d\.)", " ".join(l["text"] for l in abs_lines)):
+                say("FAIL", "Do not cite references in the abstract")
+            gaps = [b["top"] - a["top"] for a, b in zip(abs_lines, abs_lines[1:]) if 0 < b["top"] - a["top"] < 45]
+            if gaps and statistics.median(gaps) < 2.15 * size:
+                say("FAIL", f"The abstract is not double spaced ({statistics.median(gaps):.0f} pt between lines)")
 
     tp, _ = find_heading(pages, r"(Table of )?Contents")
     say("PASS" if tp else "FAIL", f"Table of contents on page {tp['n']}" if tp else "No 'Table of Contents' heading")
+    shown_no = {p["n"]: next((l["text"] for l in p["lines"] if l["top"] < MARGIN and PAGE_NO.fullmatch(l["text"])), None)
+                for p in pages}
+    toc = []
+    if tp:
+        for p in pages[tp["n"] - 1:tp["n"] + 3]:
+            got = [l for l in body_lines(p) if LEADER.search(l["text"])]
+            other_head = [l for l in body_lines(p) if l["bold"] and centered(l, W) and not re.match(r"(Table of )?Contents", l["text"])]
+            if (not got or other_head) and p is not tp:
+                break   # end of the contents: next page has no leaders, or is a list of figures/tables
+            for l in got:
+                m = re.match(r"(.*?)\s*(?:\.{2,}|…+|(?:\. ){2,})[\s.…]*(\S+)\s*$", l["text"])
+                if m:
+                    toc.append((p["n"], m.group(1).strip(), m.group(2)))
+    def key(t):
+        return re.sub(r"[^a-z0-9]", "", t.lower())
+    heads = {}
+    for p in pages:
+        bl = [l for l in body_lines(p) if l["bold"] and not LEADER.search(l["text"])]
+        for i, l in enumerate(bl):
+            heads.setdefault(key(l["text"]), p["n"])
+            if i + 1 < len(bl):   # "Appendix A" + title line below it
+                heads.setdefault(key(l["text"] + bl[i + 1]["text"]), p["n"])
+    deep = [t for _, t, _ in toc if re.match(r"\d+\.\d+\.\d+", t)]
+    if deep:
+        say("FAIL", f"The table of contents lists Level 3 headings ({deep[0][:30]} ...); list Levels 1 and 2 only")
+    stale, missing = [], []
+    for _, t, num in toc:
+        pg = heads.get(key(t))
+        if pg is None:
+            missing.append(t[:30])
+        elif shown_no.get(pg) and shown_no[pg] != num:
+            stale.append(f"'{t[:25]}' says {num}, is on {shown_no[pg]}")
+    if stale:
+        say("FAIL", f"Table of contents page numbers are wrong (update the field): {'; '.join(stale[:4])}" + (" ..." if len(stale) > 4 else ""))
+    if missing:
+        say("WARN", f"Table of contents entries with no matching heading in the text: {', '.join(missing[:4])}" + (" ..." if len(missing) > 4 else ""))
+    if toc and not stale and not missing:
+        say("PASS", f"Table of contents matches the headings and page numbers ({len(toc)} entries)")
+    if tp:
+        tl = [l for l in body_lines(tp) if LEADER.search(l["text"])]
+        g = [b["top"] - a["top"] for a, b in zip(tl, tl[1:]) if b["top"] > a["top"]]
+        if g and statistics.median(g) < 2.15 * size:
+            say("WARN", f"The table of contents is not double spaced ({statistics.median(g):.0f} pt between lines)")
+
+    first_ch = next((p["n"] for p in pages for l in body_lines(p) if l["bold"] and re.match(r"Chapter 1\b", l["text"])
+                     and not LEADER.search(l["text"])), None)
+    extra = []
+    for p in pages[1:(first_ch or 1) - 1]:
+        for l in body_lines(p):
+            if l["bold"] and centered(l, W) and re.match(r"(Acknowledge?ments?|List of \w+|Abbreviations|Acronyms|Preface|Dedication|Declaration)", l["text"], re.I):
+                extra.append(f"'{l['text'][:25]}' (p{p['n']})")
+    if extra:
+        say("FAIL", f"Front matter the guide does not allow: {', '.join(extra)}. Define abbreviations in the text instead")
 
     # --- chapters and numbered sections ----------------------------------
     rp, rl = find_heading(pages, r"References")
     end = rp["n"] - 1 if rp else len(pages)
     main = pages[:end]
     chapters, problems, ch, s2, s3 = [], [], 0, 0, 0
+    titles, subs = {}, Counter()     # chapter titles; number of children per chapter / per N.N
     for p in main:
         for l in body_lines(p):
             if not l["bold"] or LEADER.search(l["text"]):
@@ -211,6 +382,7 @@ def check(pdf):
                 if ":" not in t:
                     problems.append(f"p{p['n']}: '{t}' needs the form 'Chapter {n}: Title'")
                 ch, s2, s3 = n, 0, 0
+                titles[n] = (p["n"], m.group(2).strip())
                 continue
             if re.match(r"\d+\.\d+\.\d+\.\d+", t):
                 problems.append(f"p{p['n']}: '{t[:40]}' - Levels 4 and 5 are not numbered")
@@ -225,10 +397,14 @@ def check(pdf):
                 if b != s2 + 1:
                     problems.append(f"p{p['n']}: '{t[:40]}' follows {ch}.{s2}")
                 s2, s3 = b, 0
+                subs[(a,)] += 1
             else:
                 if b != s2 or int(c) != s3 + 1:
                     problems.append(f"p{p['n']}: '{t[:40]}' follows {ch}.{s2}" + (f".{s3}" if s3 else ""))
                 s3 = int(c)
+                subs[(a, b)] += 1
+            if re.match(r"\d+\.\d+\)", t):
+                problems.append(f"p{p['n']}: '{t[:40]}' - write '{a}.{b} Title', no bracket")
             if re.match(r"\d+\.\d+\.\s", t):
                 problems.append(f"p{p['n']}: '{t[:40]}' - no full stop after the number")
     if not chapters:
@@ -239,27 +415,69 @@ def check(pdf):
         say("FAIL", "Heading: " + pr)
     if chapters and not problems:
         say("PASS", "Chapter and section numbers are in sequence and correctly placed")
+    wrong_t = []
+    for n, (pg, t) in sorted(titles.items()):
+        want = CHAPTERS[n - 1] if n <= 9 else None
+        if want and re.sub(r"\s+", " ", t).lower() not in (want.lower(), ML_VARIANT.get(n, "").lower()):
+            wrong_t.append(f"Chapter {n} is '{t}', must be '{want}'" + (f" (or '{ML_VARIANT[n]}')" if n in ML_VARIANT else ""))
+    if wrong_t or (chapters and len(chapters) != 9):
+        say("FAIL", f"Chapter titles must be the nine in Section 1 of the guide (this report has {len(chapters)} chapters). "
+            + "; ".join(wrong_t[:5]) + (" ..." if len(wrong_t) > 5 else ""))
+    elif chapters:
+        say("PASS", "The nine chapter titles match the guide")
+    single = [(".".join(map(str, k)) if len(k) > 1 else f"Chapter {k[0]}") for k, v in subs.items() if v == 1]
+    if single:
+        say("FAIL", f"A section with sub-sections needs at least two; only one under: {', '.join(single[:6])}")
 
     # --- heading style ----------------------------------------------------
-    sized, l3, l2 = [], [], []
+    sized, l3, l2, notleft, caseless, capsh, stop, font, bottom, loose = [], [], [], [], [], [], [], [], [], []
     for p in pages:
-        for l in body_lines(p):
+        bl = body_lines(p)
+        for i, l in enumerate(bl):
             t = l["text"]
+            numbered = re.match(r"\d+\.\d+(\.\d+)?\.?\s*[A-Za-z]", t)
+            if (l["bold"] and re.fullmatch(r"(Table|Figure) [A-Z]?\d+", t) or l["bold"] and (numbered or t.startswith("Chapter "))) \
+                    and i == len(bl) - 1 and not LEADER.search(t) and p is not pages[-1]:
+                bottom.append(f"p{p['n']} '{t[:30]}'")
+            if (l["bold"] and not centered(l, W) and not numbered and len(t) < 70 and abs(l["size"] - size) < 0.6
+                    and main and p in main[2:] and not re.match(r"(Table|Figure|Note|Chapter)\b", t) and not LEADER.search(t)
+                    and abs(l["left"] - MARGIN) < TOL and i + 1 < len(bl) and not bl[i + 1]["bold"]):
+                loose.append(f"p{p['n']} '{t[:30]}'")
             if not l["bold"] or LEADER.search(t) or not re.match(
                     r"(Chapter \d+|Abstract$|References$|(Table of )?Contents|List of (Tables|Figures)|Appendix [A-Z]|\d+\.\d+(\.\d+)?\.?\s*[A-Za-z])", t):
                 continue
             if abs(l["size"] - size) > 0.6:
                 sized.append(f"p{p['n']} '{t[:30]}' {l['size']:g} pt")
+            if any(family(r["fam"]) != bodyfam for r in l["runs"] if r["text"].strip()):
+                font.append(f"p{p['n']} '{t[:30]}' {family(l['runs'][0]['fam'])}")
+            if numbered and abs(l["left"] - MARGIN) > TOL:
+                notleft.append(f"p{p['n']} '{t[:30]}'")
+            letters = [c for c in t if c.isalpha()]
+            if len(letters) > 6 and sum(c.isupper() for c in letters) > 0.8 * len(letters):
+                capsh.append(f"p{p['n']} '{t[:30]}'")
+            elif not_title_case(t):
+                caseless.append(f"p{p['n']} '{t[:30]}' ({not_title_case(t)[0]})")
+            if t.endswith(".") and not t.endswith("etc."):
+                stop.append(f"p{p['n']} '{t[:30]}'")
             if re.match(r"\d+\.\d+\.\d+\.?\s*[A-Za-z]", t):
                 if not l["italic"]:
                     l3.append(f"p{p['n']} '{t[:30]}'")
             elif re.match(r"\d+\.\d+\.?\s*[A-Za-z]", t) and l["italic"]:
                 l2.append(f"p{p['n']} '{t[:30]}'")
     for bad, rule in ((sized, f"must be {size:g} pt like the text"), (l3, "are Level 3 and must be bold italic"),
-                      (l2, "are Level 2 and must be bold, not italic")):
+                      (l2, "are Level 2 and must be bold, not italic"), (font, f"must use the body font ({bodyfam})"),
+                      (notleft, "are Level 2 or 3 and must be flush left"), (capsh, "are in capitals; use title case"),
+                      (stop, "end with a full stop; Levels 1-3 have none"),
+                      (bottom, "are left alone at the bottom of a page; set 'Keep with next'")):
         if bad:
             say("FAIL", f"{len(bad)} headings {rule}: {'; '.join(bad[:3])}" + (" ..." if len(bad) > 3 else ""))
-    if not (sized or l3 or l2):
+    if caseless:
+        say("WARN", f"{len(caseless)} headings may not be in title case (capitalise words of four or more letters): {'; '.join(caseless[:3])}"
+            + (" ..." if len(caseless) > 3 else ""))
+    if loose:
+        say("WARN", f"{len(loose)} unnumbered bold lines look like headings. Level 4-5 headings are indented, end with a full stop, "
+            f"and run into the paragraph: {'; '.join(loose[:3])}" + (" ..." if len(loose) > 3 else ""))
+    if not (sized or l3 or l2 or font or notleft or capsh or stop or bottom):
         say("PASS", "Headings are the text size, with the right bold/italic per level")
 
     # --- paragraphs -------------------------------------------------------
@@ -289,6 +507,22 @@ def check(pdf):
                 elif abs(b["left"] - left0) < 3:
                     inside.append(gap)
                     at_edge += abs(a["right"] - edge) <= 1.5
+        if left0 > MARGIN + TOL:
+            say("FAIL", f"Left margin is about {left0 / 72:.2f} inch; it must be 1 inch (no wider binding margin)")
+        if W - edge > MARGIN + 14:
+            say("FAIL", f"Right margin is about {(W - edge) / 72:.2f} inch; it must be 1 inch")
+        med_in = statistics.median(inside) if len(inside) >= 10 else 2.3 * size
+        before, after = [], []
+        for bl in plines:
+            for i, l in enumerate(bl):
+                if l["bold"] and re.match(r"\d+\.\d+(\.\d+)?\.?\s*[A-Za-z]", l["text"]):
+                    if i > 0 and para_line(bl[i - 1]):
+                        before.append(l["top"] - bl[i - 1]["top"])
+                    if i + 1 < len(bl) and para_line(bl[i + 1]):
+                        after.append(bl[i + 1]["top"] - l["top"])
+        for gaps_, where in ((before, "before"), (after, "after")):
+            if len(gaps_) >= 3 and statistics.median(gaps_) - med_in > 6:
+                say("FAIL", f"Extra space {where} headings (+{statistics.median(gaps_) - med_in:.0f} pt); headings take 0 pt before and after")
         if starts >= 10:
             ok = indented >= 0.5 * starts
             say("PASS" if ok else "FAIL", f"Paragraphs have a 0.5-inch first-line indent" if ok else
@@ -307,12 +541,16 @@ def check(pdf):
             say("WARN", f"Some paragraphs look justified (stretched lines on pages {span(sorted(set(wide)))}); use left alignment")
         elif full:
             say("PASS", "Text is left-aligned")
+        if not wide:   # in justified text wide gaps are stretching, not typed spaces
+            two = [p["n"] for p, bl in zip(main[2:], plines) for l in bl if para_line(l) and re.search(r"[a-z)][.?!]  +[A-Z]", l["text"])]
+            if len(two) >= 3:
+                say("WARN", f"Two spaces after full stops (pages {span(sorted(set(two)))}); use one")
 
     # --- tables and figures ----------------------------------------------
     text_main = " ".join(l["text"] for p in main for l in body_lines(p) if not LEADER.search(l["text"]))
     all_lines = [(p, l) for p in pages for l in body_lines(p) if not LEADER.search(l["text"])]
     for kind in ("Table", "Figure"):
-        nums, issues, style = [], [], []
+        nums, issues, style, late_mention = [], [], [], []
         for idx, (p, l) in enumerate(all_lines):
             m = re.fullmatch(kind + r"\s*([A-Z]?)(\d+(?:\.\d+)?)\s*([:.\-–—].*|.*)", l["text"])
             rest = m.group(3).strip() if m else ""
@@ -320,6 +558,16 @@ def check(pdf):
             if not m or not (l["bold"] or rest == "" or rest[0] in ":.-–—"):
                 continue
             label = m.group(1) + m.group(2)
+            if abs(l["left"] - MARGIN) > TOL and not centered(l, W):
+                style.append(f"p{p['n']} '{l['text'][:30]}' (not flush left)")
+            elif abs(l["left"] - MARGIN) > TOL:
+                style.append(f"p{p['n']} '{l['text'][:30]}' (centered; labels are flush left)")
+            if rp and p["n"] >= rp["n"] and not m.group(1):
+                issues.append(f"p{p['n']}: '{l['text'][:30]}' is in an appendix: number it with the appendix letter ({kind} A1, B1)")
+            first = next((j for j, (_, x) in enumerate(all_lines) if j != idx and re.search(rf"\b{kind} {label}\b(?!\s*:)", x["text"])
+                          and not x["bold"]), None)
+            if first is not None and first > idx and not m.group(1):
+                late_mention.append(f"{kind} {label} (p{p['n']})")
             if not l["bold"] or rest:
                 style.append(f"p{p['n']} '{l['text'][:30]}'")
             if "." in m.group(2):
@@ -339,13 +587,111 @@ def check(pdf):
                 f"(no colon), with the title in italics on the next line. Found: {'; '.join(style[:4])}" + (" ..." if len(style) > 4 else ""))
         for i in issues:
             say("FAIL" if "never" not in i else "WARN", i)
+        if late_mention:
+            say("WARN", f"Mention each {kind.lower()} in the text before it appears: {', '.join(late_mention[:5])}")
         if not nums and re.search(rf"\b{kind} \d", text_main):
             say("WARN", f"The text mentions {kind.lower()}s, but no '{kind} N' label lines were found")
         say("INFO" if issues or not nums else "PASS", f"{len(nums)} numbered {kind.lower()}s" + ("" if issues or not nums else ", numbered, titled and cited correctly"))
 
+    notes = [(p["n"], l) for p, l in all_lines if re.match(r"Note\s*[:.\-–]", l["text"])]
+    bad_notes = [f"p{n} '{l['text'][:12]}'" for n, l in notes if not l["text"].startswith("Note.") or not l["runs"][0]["i"]]
+    if bad_notes:
+        say("FAIL", f"Table and figure notes start with 'Note.' in italics, with a full stop: {', '.join(bad_notes[:4])}")
+    eqs = [f"p{p['n']} '{l['text'][:25]}'" for p in main for l in body_lines(p)
+           if centered(l, W) and l["left"] > MARGIN + 40 and "=" in l["text"] and not re.search(r"\(\d+\)\s*$", l["text"])]
+    if eqs:
+        say("WARN", f"Number displayed equations at the right margin, (1): {', '.join(eqs[:3])}")
+    run = longest = 0
+    for p in main:
+        for l in body_lines(p):
+            run = run + 1 if any(MONO.search(r["fam"]) for r in l["runs"]) else 0
+            longest = max(longest, run)
+    if longest > 25:
+        say("WARN", f"A code listing of {longest} lines is in the body; put long code in an appendix")
+
+    # --- wording, abbreviations, numbers (heuristics: WARN) -----------------
+    prose_lines = [(p["n"], l) for p in main if first_ch and p["n"] >= first_ch for l in body_lines(p)
+                   if abs(l["size"] - size) < 0.6 and not l["bold"] and not LEADER.search(l["text"])
+                   and not any(MONO.search(r["fam"]) for r in l["runs"])]
+    prose = " ".join(l["text"] for _, l in prose_lines)
+
+    def warn_list(found, msg):
+        if found:
+            ex = list(dict.fromkeys(found))
+            say("WARN", f"{msg}: {', '.join(ex[:5])}" + (" ..." if len(ex) > 5 else ""))
+
+    def inside_parens(i):
+        return prose.rfind("(", 0, i) > prose.rfind(")", 0, i)
+
+    warn_list(re.findall(r"\b(?:\w+n['’]t|[Ii]t['’]s|[Tt]hat['’]s|[Tt]here['’]s|[Ll]et['’]s|[Ww]e['’](?:re|ll|ve)|[Tt]hey['’]re|I['’](?:m|ve))\b", prose),
+              "Contractions; write formally (do not, it is)")
+    warn_list(re.findall(r"\w+!(?=\s|$)", prose), "Exclamation marks in the text")
+    warn_list(re.findall(r"\b(?:by the (?:author|researcher)s?|[Tt]he (?:author|researcher)s? (?:has|have|had|is|was|were|believes?|"
+                         r"checked|developed|designed|wrote|conducted|used|found|tested|built|implemented|thanks?|would|will|also))\b", prose),
+              "Refer to yourself as I or we, not")
+    warn_list(re.findall(r"[\U0001F300-\U0001FAFF]", prose), "Emojis in the text")
+    warn_list([prose[m.start():m.end() + 15] for m in re.finditer(r"\b(e\.g\.|i\.e\.|etc\.)", prose) if not inside_parens(m.start())],
+              "Latin abbreviations outside parentheses; write 'for example', 'that is', 'and so on'")
+    warn_list(re.findall(r"\b(?:the )?(?:table|figure|diagram|screenshot)s? (?:below|above)\b|\bthe (?:following|above|below) (?:table|figure|diagram)s?\b", prose, re.I),
+              "Refer to tables and figures by number, not")
+    warn_list([m.group(0).lower() for m in BRITISH.finditer(prose)], "British spellings; use American English")
+    warn_list(re.findall(r"(?:^|[.!?]\s+)(\d+\s+[a-z]+)", prose), "Sentences starting with a numeral; write the number in words")
+    warn_list(re.findall(r"(?<![.!?]\s)\b(?:eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
+                         r"forty|fifty|sixty|seventy|eighty|ninety|hundred)\b(?:[- ]\w+)?", prose),
+              "Numbers of 10 and above in words; use numerals")
+    small = [m.group(0) for m in re.finditer(rf"(?<!Table )(?<!Figure )(?<!Chapter )(?<!Section )(?<!Step )(?<!Version )(?<!version )"
+                                             rf"(?<!Level )(?<!level )(?<!Phase )(?<!Sprint )(?<!page )(?<!p\. )(?<!Item )(?<!Equation )"
+                                             rf"(?<!Iteration )(?<!Appendix )(?<![\d.,])\b[1-9] (?!(?:{UNITS})\b)[a-z]{{3,}}s\b", prose)]
+    small = [x for x in small if not re.search(r"[A-Z][\w.+-]*\s+$", prose[max(0, prose.find(x) - 25):prose.find(x)])]  # 'TypeScript 7'
+    warn_list(small, "Numbers below 10 as numerals; write them in words (three tests), except with units and statistics")
+    stat_bad = []
+    for _, l in prose_lines:
+        for r in l["runs"]:
+            for m in re.finditer(r"(?<![\w.])(SD|M|N|n|p|r|t)(\s*)([=<>])(\s*)(-?\.?\d)", r["text"]):
+                if not r["i"]:
+                    stat_bad.append(f"'{m.group(0)}' not italic")
+                if not (m.group(2) and m.group(4)):
+                    stat_bad.append(f"'{m.group(0)}' needs spaces around {m.group(3)}")
+                if m.group(1) in "pr" and m.group(5).startswith("0"):
+                    stat_bad.append(f"'{m.group(0)}' drops the leading zero (p = .03)")
+    warn_list(stat_bad, "Statistics format")
+    quotes = []
+    for m in re.finditer(r"[“\"]([^”\"]{20,600})[”\"]", prose):
+        words_q = len(m.group(1).split())
+        if words_q >= 40:
+            quotes.append(f"'{m.group(1)[:30]}...' ({words_q} words: use a block quotation)")
+        near = prose[max(0, m.start() - 150):m.end() + 150]
+        cites = re.search(r"\([A-Z][^()]*?,\s*(\d{4}|n\.d\.)|[A-Z][\w'’-]+(?: et al\.)? \((\d{4}|n\.d\.)", near)
+        if (words_q >= 8 and cites and "personal communication" not in near   # quoting a source, not a participant
+                and not re.search(r"\b(p|pp|para)\.\s?\d", prose[m.end():m.end() + 120])):
+            quotes.append(f"'{m.group(1)[:30]}...'")
+    warn_list(quotes, "Quotations need a page or paragraph number, (Author, 2020, p. 47)")
+
+    ref_text = " ".join(l["text"] for p in pages[(rp["n"] - 1 if rp else len(pages)):] for l in body_lines(p))
+    tokens = [(m.start(), m.group(1)) for m in re.finditer(r"\b([A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?:s\b|\b)", prose)
+              if sum(c.isupper() for c in m.group(1)) >= 2 and len(m.group(1)) <= 8 and m.group(1) not in KNOWN_ABBR
+              and not any(c.isdigit() for c in m.group(1)) and len(set(m.group(1))) > 1   # IDs (FR8), levels (AA)
+              and not re.search(rf"\b{re.escape(m.group(1))}\b", ref_text)              # source names (OWASP, OpenAI)
+              and not re.fullmatch(r"[A-Z][a-z]+[A-Z][a-z]+\w*", m.group(1))]   # skip CamelCase names (JavaScript)
+    seen, undefined, late, rare = {}, [], [], []
+    for i, t in tokens:
+        seen.setdefault(t[:-1] if t.endswith("s") and t[:-1].isupper() else t, i)   # RPCs -> RPC
+    for t, i in seen.items():
+        d = re.search(rf"\(\s*{re.escape(t)}\s*[),;]|\b{re.escape(t)} = [a-z]", prose)   # "(SUS)" or a note's "PK = primary key"
+        if not d:
+            undefined.append(t)
+        elif d.start() > i + 1 and prose[max(0, i - 1)] != "(":
+            late.append(t)
+        elif "(" in d.group(0) and len(re.findall(rf"\b{re.escape(t)}s?\b", prose)) < 3:   # note definitions are per figure
+            rare.append(t)
+    warn_list(undefined, "Abbreviations never defined in the text (write the full term, then the abbreviation in parentheses)")
+    warn_list(late, "Abbreviations used before they are defined")
+    warn_list(rare, "Abbreviations used fewer than three times; write the term in full instead")
+
     # --- references -------------------------------------------------------
     if not rp:
-        say("FAIL", "No bold 'References' heading")
+        bp, _ = find_heading(pages, r"(Bibliography|Works Cited|References and Bibliography|Reference List)")
+        say("FAIL", f"Label the reference list 'References' (found '{_['text']}' on page {bp['n']})" if bp else "No bold 'References' heading")
         return
     ok = centered(rl, W) and first_line_of_page(rp, rl)
     say("PASS" if ok else "FAIL", f"'References' on page {rp['n']}" + ("" if ok else " must be centered at the top of a new page"))
@@ -360,13 +706,19 @@ def check(pdf):
         else:
             continue
         break
-    entries = []
+    rg = [b["top"] - a["top"] for a, b in zip(ref_lines, ref_lines[1:]) if 0 < b["top"] - a["top"] < 45]
+    if rg and statistics.median(rg) < 2.15 * size:
+        say("FAIL", f"The reference list is not double spaced ({statistics.median(rg):.0f} pt between lines)")
+    entries, ital = [], []
     lefts = Counter(round(l["left"]) for l in ref_lines)
     for l in ref_lines:
         if abs(l["left"] - MARGIN) <= 3:
             entries.append(l["text"])
+            ital.append(False)
         elif entries:
             entries[-1] += " " + l["text"]
+        if entries:
+            ital[-1] |= any(r["i"] and r["text"].strip() for r in l["runs"])
     hanging = sum(v for k, v in lefts.items() if abs(k - MARGIN - 36) <= 3)
     stray = [k for k in lefts if abs(k - MARGIN) > 3 and abs(k - MARGIN - 36) > 3]
     say("PASS" if hanging and not stray else "FAIL",
@@ -378,6 +730,39 @@ def check(pdf):
         say("FAIL", f"Reference out of alphabetical order: '{o}...'")
     if entries and not out:
         say("PASS", "References are in alphabetical order")
+    numbered = [e[:30] for e in entries if re.match(r"\[?\d+[\].)]\s|[•●▪\-–]\s", e)]
+    if numbered:
+        say("FAIL", f"Do not number or bullet references: '{numbered[0]}'")
+    etal = [e[:40] for e in entries if "et al" in e.split("(")[0]]
+    if etal:
+        say("FAIL", f"List the authors in the reference entry, not 'et al.': '{etal[0]}...'")
+    stopurl = [e[-45:] for e in entries if re.search(r"(https?://\S+|doi\.org/\S+)\.$", e)]
+    if stopurl:
+        say("FAIL", f"No full stop after a DOI or URL at the end of a reference: '...{stopurl[0]}'")
+    noital = [e[:35] for e, i in zip(entries, ital) if not i]
+    if noital:
+        say("WARN", f"{len(noital)} references have no italics (italicize book, webpage, software and dataset titles, and journal name + volume): '{noital[0]}...'")
+    tc = []
+    for e in entries:
+        m = re.search(r"\)\.\s+(.+?)(?:\.\s|\s\[|$)", e)
+        if m:
+            ws = re.findall(r"[A-Za-z][\w'’-]*", re.sub(r"[:—–?]\s*\w+", "", m.group(1)))[1:]
+            long_ = [w for w in ws if len(w) >= 4 and not any(c.isupper() for c in w[1:])]
+            capd = [w for w in long_ if w[0].isupper()]
+            if len(capd) >= 3 and len(capd) >= 0.8 * len(long_):   # proper names alone don't make a title title-case
+                tc.append(m.group(1)[:40])
+    if tc:
+        say("WARN", f"{len(tc)} reference titles look like title case; use sentence case (only the first word, the first word after a colon, and proper nouns capitalized): '{tc[0]}...'")
+    def year_of(e):
+        m = re.search(r"\((\d{4})", e)
+        return int(m.group(1)) if m else None
+    order = [entries[i + 1][:35] for i in range(len(entries) - 1)
+             if entries[i].split("(")[0] == entries[i + 1].split("(")[0] and year_of(entries[i]) and year_of(entries[i + 1])
+             and year_of(entries[i + 1]) < year_of(entries[i])]
+    if order:
+        say("FAIL", f"Works by the same author go oldest first: '{order[0]}...'")
+    if any("wikipedia.org" in e.lower() for e in entries):
+        say("WARN", "Wikipedia is cited; find and cite the original source")
     for e in entries:
         if re.search(r"\bdoi:\s*10\.", e, re.I) or "dx.doi.org" in e:
             say("FAIL", f"Old DOI format, use https://doi.org/...: '{e[:50]}...'")
@@ -415,6 +800,7 @@ def check(pdf):
         for part in parts:
             if "personal communication" in part:
                 continue
+            part = part.split("as cited in")[-1]   # only the secondary source is in the references
             ym = re.search(r"(\d{4}[a-z]?|n\.d\.)\s*(?:,.*)?$", part.strip())
             nm = re.match(r"\s*(?:e\.g\.,\s*|see\s+|also\s+)*([A-Z][\w'’-]+)", part)
             if not (ym and nm):
@@ -428,10 +814,45 @@ def check(pdf):
                 orphans.add(f"{name}, {year}")
             if part.count(",") >= 3 and "et al" not in part and "&" in part:
                 say("WARN", f"Use 'et al.' for three or more authors: ({part.strip()[:60]})")
+    warn_list = lambda found, msg: found and say("WARN", f"{msg}: {', '.join(list(dict.fromkeys(found))[:4])}")
+    amp = re.findall(r"\b[A-Z][\w'’-]+ & [A-Z][\w'’-]+ \((?:\d{4}|n\.d\.)", cited)
+    if amp:
+        say("FAIL", f"Use 'and' in narrative citations ('&' only inside parentheses): {', '.join(amp[:3])}")
+    andp = re.findall(r"\([A-Z][\w'’-]+ and [A-Z][\w'’-]+, (?:\d{4}|n\.d\.)", cited)
+    if andp:
+        say("FAIL", f"Use '&' between authors inside parentheses: {', '.join(andp[:3])}")
+    warn_list(re.findall(r"\((?:[A-Z]\.\s?)+[A-Z][\w'’-]+, (?:\d{4}|n\.d\.)\)", cited), "Use surnames only in citations, no initials")
+    warn_list(re.findall(r"\b[A-Z][\w'’-]+, [A-Z][\w'’-]+,? and [A-Z][\w'’-]+ \((?:\d{4}|n\.d\.)", cited), "Use 'et al.' for three or more authors")
+    unsorted = []
+    for m in re.finditer(r"\(([^()]*\d{4}[a-z]?;[^()]*)\)", cited):
+        names = [re.sub(r"^\s*(e\.g\.,|see|also)\s*", "", x).strip().lower() for x in m.group(1).split(";")]
+        if names != sorted(names):
+            unsorted.append(f"({m.group(1)[:50]})")
+    warn_list(unsorted, "List several works in one citation alphabetically")
     for o in sorted(orphans):
         say("FAIL", f"Citation with no matching reference: ({o})")
     if entries and not uncited and not orphans and len(authors) and any(s.startswith("No in-text") for _, s in results) is False:
         say("PASS", "Every citation has a reference and every reference is cited")
+
+    first_app = next((p["n"] for p in pages[rp["n"] - 1:] for l in body_lines(p) if l["bold"] and re.match(r"Appendix\b", l["text"])), None)
+    seq = [(n, pg) for n, pg in (("Abstract", ap and ap["n"]), ("Table of Contents", tp and tp["n"]), ("Chapter 1", first_ch),
+                                 ("References", rp["n"]), ("Appendices", first_app)) if pg]
+    if any(b[1] <= a[1] for a, b in zip(seq, seq[1:])):
+        say("FAIL", "Parts are out of order; use title page, abstract, contents, chapters, references, appendices (found: "
+            + ", ".join(f"{n} p{pg}" for n, pg in seq) + ")")
+
+    # --- submission checklist items ----------------------------------------
+    alltext = " ".join(l["text"] for p in pages for l in p["lines"])
+    if not re.search(r"github\.com/[\w.-]+/[\w.-]+", alltext):
+        say("FAIL", "Give the GitHub repository URL of the project (submission checklist)")
+    c3 = next((i for i, p in enumerate(pages) if any(l["bold"] and re.match(r"Chapter 3\b", l["text"]) and not LEADER.search(l["text"])
+                                                     for l in body_lines(p))), None)
+    c4 = next((i for i, p in enumerate(pages) if any(l["bold"] and re.match(r"Chapter 4\b", l["text"]) and not LEADER.search(l["text"])
+                                                     for l in body_lines(p))), None)
+    if c3 is not None:
+        meth = " ".join(l["text"] for p in pages[c3:c4 or c3 + 1] for l in body_lines(p))
+        if not re.search(r"\b(AI|artificial intelligence|ChatGPT|Copilot|Gemini|Claude|language model|LLM)\b", meth):
+            say("WARN", "Chapter 3 does not mention AI tools: say which you used and how, or that you used none")
 
     # --- appendices -------------------------------------------------------
     apps = [(p["n"], m.group(1), m.group(2)) for p in pages[rp["n"] - 1:] for l in body_lines(p)
@@ -440,6 +861,24 @@ def check(pdf):
     inline = [f"p{n} 'Appendix {a}: {t[:25]}'" for n, a, t in apps if t]
     if inline:
         say("FAIL", f"Put 'Appendix A' alone on its line and the appendix title, also bold and centered, on the next line. Found: {'; '.join(inline[:3])}")
+    for p in pages[rp["n"] - 1:]:
+        bl = body_lines(p)
+        for i, l in enumerate(bl):
+            if l["bold"] and re.match(r"Appendix\b", l["text"]):
+                if not first_line_of_page(p, l) or not centered(l, W):
+                    say("FAIL", f"'{l['text'][:30]}' (p{p['n']}) must be centered at the top of a new page")
+                if re.fullmatch(r"Appendix( [A-Z])?", l["text"]) and not (i + 1 < len(bl) and bl[i + 1]["bold"] and centered(bl[i + 1], W)):
+                    say("FAIL", f"'{l['text']}' (p{p['n']}) needs its title, bold and centered, on the next line")
+    if len(letters) == 1:
+        say("WARN", "With only one appendix, label it 'Appendix' with no letter")
+    if len(letters) > 1:
+        firsts = {a: m.start() for a in letters if (m := re.search(rf"\bAppendix {a}\b", prose))}
+        unmentioned = [a for a in letters if a not in firsts]
+        if unmentioned:
+            say("WARN", f"Mention every appendix in the text (see Appendix {unmentioned[0]}); not mentioned: {', '.join(unmentioned)}")
+        mentioned = sorted(firsts, key=firsts.get)
+        if mentioned != sorted(mentioned):
+            say("WARN", f"Letter appendices in the order they are first mentioned (mentioned: {', '.join(mentioned)})")
     if letters:
         exp = [chr(65 + i) for i in range(len(letters))]
         say("PASS" if letters == exp else "FAIL", f"Appendices {', '.join(letters)}" + ("" if letters == exp else " - letters out of order"))

@@ -66,7 +66,7 @@ add(p('Sommerville (2016) distinguished plan-driven processes, in which all acti
 add(p('For LabSlot, the riskiest part of the system was the booking engine, which must remain correct when many students try to book at once. An incremental process allowed this component to be built and tested in a dedicated iteration after the simpler account and laboratory-management features were stable.'));
 
 add(H2('Web Application Architecture'));
-add(p('Fielding (2000) defined Representational State Transfer (REST) as an architectural style for distributed hypermedia systems built on a client-server separation, stateless interaction, and a uniform interface. Although LabSlot renders pages on the server rather than exposing a public application programming interface, its URL design follows REST principles: each laboratory, machine, and booking is a resource with its own address, and state-changing operations use HTTP POST requests rather than links.'));
+add(p('Fielding (2000) defined Representational State Transfer as an architectural style for distributed hypermedia systems built on a client-server separation, stateless interaction, and a uniform interface. Although LabSlot renders pages on the server rather than exposing a public application programming interface, its URL design follows Representational State Transfer principles: each laboratory, machine, and booking is a resource with its own address, and state-changing operations use HTTP POST requests rather than links.'));
 add(p('The model-view-controller (MVC) pattern separates the data and rules of an application (the model) from its presentation (the view) and from the code that interprets user input (the controller; Krasner & Pope, 1988). Fowler (2002) described how layered enterprise applications separate presentation, domain logic, and data source, and how a service layer can collect the business rules that would otherwise be scattered across controllers. Django follows a variant of MVC in which "views" play the role of controllers and "templates" render the presentation (Django Software Foundation, 2025). LabSlot adds a service layer for booking rules, following Fowler\'s recommendation, so that the same rules apply whether a booking is created by a student, an assistant, or an automated job.'));
 
 add(H2('Data Modeling and Concurrency Control'));
@@ -74,8 +74,8 @@ add(p('Codd (1970) introduced the relational model, in which data are represente
 add(p('A booking system must also handle concurrent updates. If two students request the same machine and slot at the same moment, both requests may read the machine as free before either writes a booking. Relational database systems prevent such race conditions through transactions, locks, and integrity constraints. PostgreSQL supports row-level locking with the `SELECT ... FOR UPDATE` statement and unique constraints that reject a second identical row (PostgreSQL Global Development Group, 2024). LabSlot combines both mechanisms, as described in Chapter 5.'));
 
 add(H2('Usability, Accessibility, and User Acceptance'));
-add(p('Davis (1989) proposed the technology acceptance model (TAM), which holds that people\'s intention to use a system depends mainly on its perceived usefulness and perceived ease of use. A booking system that is harder to use than writing a name in a register is unlikely to be adopted, however useful it is in principle. Ease of use was therefore treated as a primary requirement rather than a later refinement.'));
-add(p('The System Usability Scale (SUS) is a 10-item questionnaire that yields a single score from 0 to 100 (Brooke, 1996). It is quick to administer and has been validated in many studies. Bangor et al. (2008) analyzed nearly 3,500 SUS surveys and found the scale reliable across interface types, and Lewis (2018) reviewed later research and confirmed that a score of 68 represents roughly average usability. On the question of sample size, Nielsen and Landauer (1993) modelled the discovery of usability problems and showed that a small number of test users finds most problems, with diminishing returns as more users are added. The World Wide Web Consortium (2023) Web Content Accessibility Guidelines (WCAG) 2.2 set out testable criteria for making web content accessible to people with disabilities; LabSlot targets conformance level AA.'));
+add(p('Davis (1989) proposed the technology acceptance model, which holds that people\'s intention to use a system depends mainly on its perceived usefulness and perceived ease of use. A booking system that is harder to use than writing a name in a register is unlikely to be adopted, however useful it is in principle. Ease of use was therefore treated as a primary requirement rather than a later refinement.'));
+add(p('The System Usability Scale (SUS) is a 10-item questionnaire that yields a single score from 0 to 100 (Brooke, 1996). It is quick to administer and has been validated in many studies. Bangor et al. (2008) analyzed nearly 3,500 SUS surveys and found the scale reliable across interface types, and Lewis (2018) reviewed later research and confirmed that a score of 68 represents roughly average usability. On the question of sample size, Nielsen and Landauer (1993) modeled the discovery of usability problems and showed that a small number of test users finds most problems, with diminishing returns as more users are added. The World Wide Web Consortium (2023) Web Content Accessibility Guidelines (WCAG) 2.2 set out testable criteria for making web content accessible to people with disabilities; LabSlot targets conformance level AA.'));
 
 add(H2('Software Quality and Security'));
 add(p('The International Organization for Standardization (ISO, 2011) defined a product quality model with eight characteristics, including functional suitability, performance efficiency, usability, reliability, and security. The model gives a checklist against which non-functional requirements can be written and tested. For security, the OWASP Foundation (2021) listed the 10 most critical web application security risks, with broken access control first and injection third. Because LabSlot stores personal data and enforces role-based permissions, the OWASP list was used to guide both the design and the security tests. Myers et al. (2011) argued that the purpose of testing is to find errors rather than to show that a program works, and that test cases should cover invalid and unexpected inputs as well as valid ones; this principle shaped the test plan.'));
@@ -86,7 +86,7 @@ add(p('The literature provides well-established methods for each part of the pro
 // ---------- Methodology ----------
 add(chapter('Methodology'));
 add(H2('Development Model'));
-add(p('The project followed an iterative and incremental model (Sommerville, 2016). After an initial analysis and design phase, the system was built in three iterations, each ending with a working version demonstrated to the laboratory in-charge. Iteration 1 delivered user accounts, roles, and laboratory and machine management. Iteration 2 delivered the booking engine, including availability search, booking, cancellation, and concurrency control. Iteration 3 delivered check-in, automatic release, usage reports, and improvements identified during testing. The project schedule is shown in Appendix D.'));
+add(p('The project followed an iterative and incremental model (Sommerville, 2016). After an initial analysis and design phase, the system was built in three iterations, each ending with a working version demonstrated to the laboratory in-charge. Iteration 1 delivered user accounts, roles, and laboratory and machine management. Iteration 2 delivered the booking engine, including availability search, booking, cancellation, and concurrency control. Iteration 3 delivered check-in, automatic release, usage reports, and improvements identified during testing.'));
 
 add(H2('Requirements Gathering'));
 add(p('Requirements were gathered in two ways. First, an online questionnaire (Appendix A) was sent to all students in the department in March 2026 and received 64 responses, a response rate of about 11%. The questionnaire asked how often students used the laboratories outside class, what problems they had experienced, and which features they would value. Second, semi-structured interviews of 20 to 30 minutes were held with the laboratory in-charge, four laboratory assistants, and the head of department. Interview notes were coded by theme and combined with the questionnaire results to produce the requirements in Chapter 4. Participation was voluntary, and no names were recorded in the questionnaire.'));
@@ -110,7 +110,7 @@ add(p('The system was evaluated in three ways. Functional correctness was checke
 add(p('This report is formatted according to the seventh edition of the *Publication Manual of the American Psychological Association* (American Psychological Association, 2020).'));
 
 add(H2('Use of Generative AI Tools'));
-add(p('ChatGPT (OpenAI, 2026) was used during testing to suggest additional edge cases for the booking rules, such as bookings that cross midnight or are made exactly at the start of a slot. Each suggestion was checked by the author, and only those relevant to the system were turned into test cases. No text in this report and no code in the submitted system was generated by an AI tool. This use was disclosed to and approved by the project supervisor.'));
+add(p('ChatGPT (OpenAI, 2026) was used during testing to suggest additional edge cases for the booking rules, such as bookings that cross midnight or are made exactly at the start of a slot. I checked each suggestion and turned only those relevant to the system into test cases. No text in this report and no code in the submitted system was generated by an AI tool. This use was disclosed to and approved by the project supervisor.'));
 
 // ---------- System analysis ----------
 add(chapter('System Analysis'));
@@ -162,7 +162,7 @@ add(bullets([
 add(H2('Feasibility Study'));
 add(h4('Technical Feasibility.', 'All required technologies are open source and mature, and the developer had used Python and Django in earlier courses. The department\'s IT unit provided a virtual server with 2 CPU cores and 4 GB of memory, which load testing showed to be sufficient.'));
 add(h4('Economic Feasibility.', 'The system has no license costs. The only costs were the developer\'s time and a share of an existing server, so the project was economically feasible within a student project budget.'));
-add(h4('Operational Feasibility.', 'Every student already has a university email account and a smartphone or laptop, and the laboratory staff who were interviewed welcomed the removal of the paper register. The main operational risk was that students would ignore the new system; this was reduced by keeping the booking flow to three steps and by having assistants direct walk-in students to book through a QR code posted at each laboratory, beside a one-page user guide (Appendix E).'));
+add(h4('Operational Feasibility.', 'Every student already has a university email account and a smartphone or laptop, and the laboratory staff who were interviewed welcomed the removal of the paper register. The main operational risk was that students would ignore the new system; this was reduced by keeping the booking flow to three steps and by having assistants direct walk-in students to book through a QR code posted at each laboratory, beside a one-page user guide (Appendix C).'));
 add(h4('Schedule Feasibility.', 'The project was planned for 16 weeks, from March to June 2026, and was completed on schedule. The timeline is given in Appendix D.'));
 
 add(H2('Use Case Model'));
@@ -195,14 +195,14 @@ add(table({ num: 4, title: 'Security Risks Addressed in the Design', widths: [3.
   rows: [
     ['Broken access control', 'Every view checks the user\'s role; students can cancel only their own bookings'],
     ['Cryptographic failures', 'Passwords hashed with PBKDF2; site served only over HTTPS'],
-    ['Injection', 'All queries built through the ORM with bound parameters'],
+    ['Injection', 'All queries built through Django’s object-relational mapper with bound parameters'],
     ['Identification and authentication failures', 'Email verification, login rate limiting, and session expiry after 30 minutes'],
     ['Security misconfiguration', 'Debug mode off in production; secrets read from environment variables'],
   ] }));
 
 // ---------- Implementation ----------
 add(chapter('Implementation'));
-add(p('This chapter describes the development environment and the implementation of the main modules. Code excerpts are kept short; a longer excerpt of the booking service appears in Appendix C.'));
+add(p('This chapter describes the development environment and the implementation of the main modules. The full source code is in the project repository at https://github.com/example/labslot. Code excerpts are kept short; a longer excerpt of the booking service appears in Appendix E.'));
 
 add(H2('Development Environment'));
 add(p('Development took place on a laptop running Ubuntu 24.04, with the code in a Git repository hosted on GitHub. Each feature was developed on its own branch and merged after its tests passed. A separate settings file was used for the department server, where the application ran behind the Nginx web server.'));
@@ -213,7 +213,7 @@ add(p('The accounts module extends Django\'s built-in user model with a role fie
 
 add(H3('Booking Module'));
 add(p('The booking module contains the availability grid, the booking and cancellation views, and the booking service. The availability grid is built with a single query that returns all active bookings and maintenance blocks for a laboratory and date, which keeps page load time constant as the number of machines grows.'));
-add(h4('Concurrency Control.', 'The booking service wraps each booking in a database transaction and locks the machine row with `select_for_update()` before checking availability (see Appendix C). The unique constraint described in Section 5.2 acts as a second line of defense: even if the service logic contained an error, the database would reject a duplicate booking.'));
+add(h4('Concurrency Control.', 'The booking service wraps each booking in a database transaction and locks the machine row with `select_for_update()` before checking availability (see Appendix E). The unique constraint described in Section 5.2 acts as a second line of defense: even if the service logic contained an error, the database would reject a duplicate booking.'));
 add(h4('Automatic Release.', 'A management command, scheduled every 5 minutes with the operating system\'s cron service, marks bookings as released if they started more than 15 minutes earlier and have not been checked in. Released slots immediately become available in the grid. Two details of this command needed particular care.'));
 add(h5('Handling Clock Differences.', 'Early tests showed that bookings were released a few seconds early when the application server and database server clocks differed. The command was changed to use the database\'s own clock for all time comparisons, which removed the problem.'));
 add(h5('Notifying Students.', 'When a booking is released, the student receives an email explaining why, so that a student who arrives late understands what happened. To avoid flooding inboxes, the email is sent only for the first released booking each day.'));
@@ -260,7 +260,7 @@ add(table({ num: 6, title: 'Achievement of Project Objectives', widths: [3.6, 4.
 // ---------- Discussion ----------
 add(chapter('Discussion'));
 add(p('The results show that LabSlot met its main objectives. The most important technical result is that combining a row lock in the application with a unique constraint in the database prevented double booking under heavy concurrent load. This confirms the value of enforcing critical rules in the database as well as in application code, a practice consistent with the relational model\'s emphasis on integrity (Codd, 1970).'));
-add(p('The SUS mean of 78.5 suggests that users found the system easy to use, which TAM identifies as a key predictor of adoption (Davis, 1989). The fact that most usability problems were found by the first few participants is consistent with the model of Nielsen and Landauer (1993). However, the participants were volunteers who may have been more comfortable with technology than the average student, so the scores may overstate usability for the whole student body.'));
+add(p('The SUS mean of 78.5 suggests that users found the system easy to use, which the technology acceptance model identifies as a key predictor of adoption (Davis, 1989). The fact that most usability problems were found by the first few participants is consistent with the model of Nielsen and Landauer (1993). However, the participants were volunteers who may have been more comfortable with technology than the average student, so the scores may overstate usability for the whole student body.'));
 add(p('Several limitations should be noted. The system was evaluated in a 2-week test deployment, so long-term effects such as reduced no-show rates could not be measured. The concurrency test used a single application server; a deployment with several servers would still be protected by the database constraint but has not been tested. Finally, the questionnaire response rate of about 11% means that the requirements may not reflect the needs of students who rarely use the laboratories.'));
 
 // ---------- Conclusion ----------
@@ -329,7 +329,28 @@ add(table({ num: 'B1', title: 'Selected System Test Cases and Results', widths: 
   ],
   note: 'Req. = requirement identifier from Table 3. TC14 and TC22 failed in the first run and passed after correction.' }));
 
-appendix('C', 'Booking Service Code Excerpt');
+appendix('C', 'Quick User Guide for Students');
+add(p('This guide was printed on a single page and posted beside the QR code at each laboratory door during the test deployment.'));
+add(h2('Booking a Machine'));
+add(numbered([
+  'Scan the QR code or open the LabSlot address in a browser and log in with your university email address.',
+  'Choose a laboratory and a date. Free machines appear as links in the grid; booked machines are shaded and marked "Booked".',
+  'Select a free machine at the hour you want and press **Confirm booking**. A confirmation email arrives within a minute.',
+  'Arrive within 15 minutes of the start of your slot and show the confirmation to the laboratory assistant, who will check you in.',
+]));
+add(h2('Cancelling a Booking'));
+add(p('Open **My bookings**, select the booking, and press **Cancel**. Bookings can be cancelled up to 15 minutes before they start. Cancelling early lets another student use the machine.'));
+add(h2('Rules to Remember'));
+add(bullets([
+  'You may hold at most two bookings on the same day.',
+  'A booking that is not checked in within 15 minutes is released automatically.',
+  'Machines under maintenance cannot be booked; the grid marks them "Unavailable".',
+]));
+appendix('D', 'Project Schedule');
+add(p('Figure D1 shows the project schedule from March to June 2026. Testing overlapped with the third development iteration.'));
+add(figure({ num: 'D1', title: 'Gantt Chart of the Project Schedule', file: 'gantt.png', widthIn: 6.2 }));
+
+appendix('E', 'Booking Service Code Excerpt');
 add(p('The excerpt below shows the core of the booking service. Comments and logging have been shortened.'));
 add(blank());
 add(code(`from django.db import IntegrityError, transaction
@@ -351,27 +372,6 @@ def create_booking(user, machine_id, slot, day):
         except IntegrityError:  # unique constraint: second line of defense
             raise BookingError("This machine is no longer free.")`));
 
-appendix('D', 'Project Schedule');
-add(p('Figure D1 shows the project schedule from March to June 2026. Testing overlapped with the third development iteration.'));
-add(figure({ num: 'D1', title: 'Gantt Chart of the Project Schedule', file: 'gantt.png', widthIn: 6.2 }));
-
-appendix('E', 'Quick User Guide for Students');
-add(p('This guide was printed on a single page and posted beside the QR code at each laboratory door during the test deployment.'));
-add(h2('Booking a Machine'));
-add(numbered([
-  'Scan the QR code or open the LabSlot address in a browser and log in with your university email address.',
-  'Choose a laboratory and a date. Free machines appear as links in the grid; booked machines are shaded and marked "Booked".',
-  'Select a free machine at the hour you want and press **Confirm booking**. A confirmation email arrives within a minute.',
-  'Arrive within 15 minutes of the start of your slot and show the confirmation to the laboratory assistant, who will check you in.',
-]));
-add(h2('Cancelling a Booking'));
-add(p('Open **My bookings**, select the booking, and press **Cancel**. Bookings can be cancelled up to 15 minutes before they start. Cancelling early lets another student use the machine.'));
-add(h2('Rules to Remember'));
-add(bullets([
-  'You may hold at most two bookings on the same day.',
-  'A booking that is not checked in within 15 minutes is released automatically.',
-  'Machines under maintenance cannot be booked; the grid marks them "Unavailable".',
-]));
 
 const footnotes = { 1: { children: [new D.Paragraph({ style: 'FootnoteText', children: [new D.TextRun('This is a sample report that shows APA Style (7th ed.) formatting for a project report. LabSlot, Example University, the people named, and all data are fictional. Every work in the reference list is real.')] })] } };
 

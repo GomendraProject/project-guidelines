@@ -42,7 +42,8 @@ PAGE = """<!doctype html>
   {% if fails == 0 %}: the format checks pass.{% else %}: fix every FAIL, then check again.{% endif %}</div>
  <ul>{% for s, m in rows %}<li><span class="tag {{ s }}">{{ s }}</span><span>{{ m }}</span></li>{% endfor %}</ul>
  <p class="note">One mistake can cause several lines (a missing "Chapter 4:" also flags every 4.x heading), so fix the first FAIL
- in each group and re-check. This tool checks format only: it cannot judge your writing, title case, or whether a source supports your claim.</p>
+ in each group and re-check. FAIL lines are reliable; WARN lines are educated guesses (abbreviations, spelling, number style), so read the flagged text and decide.
+ The tool cannot judge your writing, your content, or whether a source supports your claim.</p>
 {% endif %}
 </body></html>"""
 

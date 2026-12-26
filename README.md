@@ -85,7 +85,8 @@ It prints one line per rule: **PASS**, **WARN** (worth a look) or **FAIL** (must
 **Tips**
 - Export the PDF from Word with *File → Save As → PDF*. Don't print to PDF and don't scan.
 - One mistake can produce several lines. For example, a missing "Chapter 4:" label also flags every 4.x heading under it. Fix the first FAIL in each group and run it again.
-- A clean result doesn't guarantee a good mark. The checker can't judge your writing, sentence-case titles, italics inside reference entries, or whether a source supports your claim.
+- **FAIL** lines are reliable: fix them. **WARN** lines are educated guesses (abbreviations, spelling, number style, sentence case): read the flagged text and decide.
+- A clean result doesn't guarantee a good mark. The checker can't judge your writing, your content, or whether a source supports your claim.
 
 ### 5. Before you submit
 
@@ -99,15 +100,15 @@ Go through the checklist in Section 13 of the guidelines. Then make sure the che
   ```bash
   for f in submissions/*.pdf; do echo "== $f"; python3 tools/apa7check.py "$f" | grep -E "FAIL|WARN|fail,"; done
   ```
-- What it checks:
-  - **Page setup:** A4 paper, Times New Roman (or a metric twin such as Liberation Serif), 12 pt text, 1-inch margins, double spacing, page numbers, no running head.
-  - **Front matter:** title page, abstract length, keywords line, table of contents.
-  - **Headings:** chapter and section numbering and placement.
-  - **Tables and figures:** numbering, titles, and mentions in the text.
-  - **References:** hanging indent, alphabetical order, old DOI formats and "Retrieved from".
-  - **Citations:** every citation matched to a reference and every reference cited, including group authors such as "(ISO, 2011)".
-  - **Appendices:** lettered in order.
-- It works on layout heuristics. It has so far been tested only on PDFs made with LibreOffice. PDFs exported from Word or Google Docs may cause false positives, so check the first few real submissions by hand against what it reports.
+- What it checks: every rule in the guide is listed in [tools/RULES.md](tools/RULES.md), each marked as checked (FAIL), estimated (WARN) or left to you (manual). In short:
+  - **Page setup:** paper, margins (not narrower and not wider), the allowed fonts and sizes, one font, black text, double spacing everywhere, no extra space around paragraphs and headings, left alignment, first-line indent, page numbers, no running head.
+  - **Front matter:** title page content (date written in full, course code, no roll numbers, no logo, no "Submitted by"), abstract (length, one paragraph, no indent, no citations), keywords (three to five), no banned front matter, a table of contents whose page numbers match.
+  - **Headings:** the nine chapter titles, numbering, level formats (size, bold/italic, flush left, title case), at least two sub-sections, no heading stranded at a page bottom.
+  - **Tables, figures, equations, code:** label form, titles, numbering (with appendix letters), mentions, notes, long code in the body.
+  - **Citations and references:** each citation matched to a reference and back, "&" and "and", et al., references in order, format, italics and sentence case.
+  - **Wording (warnings):** abbreviations, contractions, Latin abbreviations, British spelling, number style, statistics, quotations without page numbers.
+  - **Appendices and checklist:** appendix labels, order of mention, GitHub URL, AI-use disclosure.
+- It reads layout from the PDF, so unusual exports can confuse it. It has been tested on the sample, a planted-mistake copy, and two real student reports (one from Microsoft Word, one from LibreOffice). Check the first few real submissions by hand against what it reports.
 - Scanned or image-only PDFs can't be checked. The checker says so when it gets one.
 
 ---
@@ -131,7 +132,7 @@ cd src && npm install && ./build.sh
 
 `build.sh` builds the sample, renders its pages into images for the guide, then builds the guide, and converts both to PDF. The converter updates the table of contents before exporting.
 
-**Test the checker:** `tools/test.sh`. The sample must pass. A copy with planted mistakes must fail on each of them: 1.15 spacing, no first-line indent, justified text, a missing chapter label, "Table 3.1", a "Figure 1:" label with a colon, and a citation whose year doesn't match its reference.
+**Test the checker:** `tools/test.sh`. The sample must pass. A copy with planted mistakes must fail on each of them: 1.15 spacing, no first-line indent, justified text, a missing chapter label, a wrong chapter title, "Table 3.1", a "Figure 1:" label with a colon, a date without its day, a title-case reference title, "et al." inside a reference, and a citation whose year doesn't match its reference.
 
 **Web checker:** `web/app.py` is a small Flask page that runs `tools/apa7check.py` on an uploaded PDF. It deletes the file straight away and stores nothing. To run it locally, `web/smoke.sh` builds the Docker image and tests it: health check, the sample passes, the guide fails, a non-PDF is rejected, and a damaged PDF is rejected. Uploads over 20 MB are refused, and a check times out after 90 seconds.
 
