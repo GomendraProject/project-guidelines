@@ -13,10 +13,10 @@ Section numbers refer to the guide.
 | Rule | Check |
 |---|---|
 | Parts in order: title page, abstract, contents, chapters, references, appendices | FAIL (each part found and placed) |
-| The nine chapter titles, in order (ML variant for Chapters 4–5 allowed) | FAIL |
+| The nine chapter titles, in order (ML variant for Chapters 4–5 allowed) | Manual (not checked, by decision) |
 | Title page, abstract, contents, each chapter, references and each appendix start a new page | FAIL |
 | Nothing else starts a new page | Manual |
-| No acknowledgements, lists of figures/tables/abbreviations, preface, dedication or declaration | FAIL |
+| No acknowledgements, lists of figures/tables/abbreviations, preface, dedication or declaration | Manual (not checked, by decision) |
 | Contents holds Level 1 and 2 headings only | FAIL |
 | Contents is up to date (every entry matches a heading and its page number) | FAIL (wrong page) / WARN (entry with no heading) |
 | Contents generated automatically | Manual |

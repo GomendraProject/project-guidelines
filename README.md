@@ -102,8 +102,8 @@ Go through the checklist in Section 13 of the guidelines. Then make sure the che
   ```
 - What it checks: every rule in the guide is listed in [tools/RULES.md](tools/RULES.md), each marked as checked (FAIL), estimated (WARN) or left to you (manual). In short:
   - **Page setup:** paper, margins (not narrower and not wider), the allowed fonts and sizes, one font, black text, double spacing everywhere, no extra space around paragraphs and headings, left alignment, first-line indent, page numbers, no running head.
-  - **Front matter:** title page content (date written in full, course code, no roll numbers, no logo, no "Submitted by"), abstract (length, one paragraph, no indent, no citations), keywords (three to five), no banned front matter, a table of contents whose page numbers match.
-  - **Headings:** the nine chapter titles, numbering, level formats (size, bold/italic, flush left, title case), at least two sub-sections, no heading stranded at a page bottom.
+  - **Front matter:** title page content (date written in full, course code, no roll numbers, no logo, no "Submitted by"), abstract (length, one paragraph, no indent, no citations), keywords (three to five), a table of contents whose page numbers match.
+  - **Headings:** chapter and section numbering, level formats (size, bold/italic, flush left, title case), at least two sub-sections, no heading stranded at a page bottom.
   - **Tables, figures, equations, code:** label form, titles, numbering (with appendix letters), mentions, notes, long code in the body.
   - **Citations and references:** each citation matched to a reference and back, "&" and "and", et al., references in order, format, italics and sentence case.
   - **Wording (warnings):** abbreviations, contractions, Latin abbreviations, British spelling, number style, statistics, quotations without page numbers.

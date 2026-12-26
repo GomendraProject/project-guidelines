@@ -19,9 +19,6 @@ FONTS = [(r"Times|LiberationSerif|TeXGyreTermes|Tinos", 12, "Times New Roman 12"
          (r"Arial|LiberationSans|Arimo|Helvetica", 11, "Arial 11"), (r"Georgia|Gelasio", 11, "Georgia 11"),
          (r"LucidaSans", 10, "Lucida Sans Unicode 10")]
 MONO = re.compile(r"Courier|Consola|Mono|Menlo|Monaco|SourceCode|LucidaConsole|Cascadia", re.I)
-CHAPTERS = ["Introduction", "Literature Review", "Methodology", "System Analysis", "System Design", "Implementation",
-            "Testing and Evaluation", "Discussion", "Conclusion and Future Work"]
-ML_VARIANT = {4: "Data and Preprocessing", 5: "Model Design"}
 MINOR = set("a an the and but or nor for so yet as at by in of off on per to up via vs".split())
 
 
@@ -350,20 +347,13 @@ def check(pdf):
 
     first_ch = next((p["n"] for p in pages for l in body_lines(p) if l["bold"] and re.match(r"Chapter 1\b", l["text"])
                      and not LEADER.search(l["text"])), None)
-    extra = []
-    for p in pages[1:(first_ch or 1) - 1]:
-        for l in body_lines(p):
-            if l["bold"] and centered(l, W) and re.match(r"(Acknowledge?ments?|List of \w+|Abbreviations|Acronyms|Preface|Dedication|Declaration)", l["text"], re.I):
-                extra.append(f"'{l['text'][:25]}' (p{p['n']})")
-    if extra:
-        say("FAIL", f"Front matter the guide does not allow: {', '.join(extra)}. Define abbreviations in the text instead")
 
     # --- chapters and numbered sections ----------------------------------
     rp, rl = find_heading(pages, r"References")
     end = rp["n"] - 1 if rp else len(pages)
     main = pages[:end]
     chapters, problems, ch, s2, s3 = [], [], 0, 0, 0
-    titles, subs = {}, Counter()     # chapter titles; number of children per chapter / per N.N
+    subs = Counter()     # number of children per chapter / per N.N
     for p in main:
         for l in body_lines(p):
             if not l["bold"] or LEADER.search(l["text"]):
@@ -382,7 +372,6 @@ def check(pdf):
                 if ":" not in t:
                     problems.append(f"p{p['n']}: '{t}' needs the form 'Chapter {n}: Title'")
                 ch, s2, s3 = n, 0, 0
-                titles[n] = (p["n"], m.group(2).strip())
                 continue
             if re.match(r"\d+\.\d+\.\d+\.\d+", t):
                 problems.append(f"p{p['n']}: '{t[:40]}' - Levels 4 and 5 are not numbered")
@@ -415,16 +404,6 @@ def check(pdf):
         say("FAIL", "Heading: " + pr)
     if chapters and not problems:
         say("PASS", "Chapter and section numbers are in sequence and correctly placed")
-    wrong_t = []
-    for n, (pg, t) in sorted(titles.items()):
-        want = CHAPTERS[n - 1] if n <= 9 else None
-        if want and re.sub(r"\s+", " ", t).lower() not in (want.lower(), ML_VARIANT.get(n, "").lower()):
-            wrong_t.append(f"Chapter {n} is '{t}', must be '{want}'" + (f" (or '{ML_VARIANT[n]}')" if n in ML_VARIANT else ""))
-    if wrong_t or (chapters and len(chapters) != 9):
-        say("FAIL", f"Chapter titles must be the nine in Section 1 of the guide (this report has {len(chapters)} chapters). "
-            + "; ".join(wrong_t[:5]) + (" ..." if len(wrong_t) > 5 else ""))
-    elif chapters:
-        say("PASS", "The nine chapter titles match the guide")
     single = [(".".join(map(str, k)) if len(k) > 1 else f"Chapter {k[0]}") for k, v in subs.items() if v == 1]
     if single:
         say("FAIL", f"A section with sub-sections needs at least two; only one under: {', '.join(single[:6])}")
