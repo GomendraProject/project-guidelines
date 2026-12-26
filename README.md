@@ -7,7 +7,9 @@ Formatting rules, a complete sample report and a format checker for undergraduat
 ## For students
 
 > **Check your report online:** https://apa7-checker.onrender.com
-> Upload your PDF and see what breaks the rules. Your file is deleted right after the check.
+> Upload your PDF and get a format report card: a score out of 100, a grade for each area (title page, page setup, citations and so on) and a list of exactly what to fix. Your file is deleted right after the check.
+>
+> The score counts each passed check as 1, each *Check* (warning) as ½ and each *Fail* as 0. It measures format only, not your project mark.
 
 ### 1. Get these three files
 

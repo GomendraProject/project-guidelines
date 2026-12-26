@@ -628,7 +628,10 @@ def check(pdf):
                    and not any(MONO.search(r["fam"]) for r in l["runs"])]
     prose = " ".join(l["text"] for _, l in prose_lines)
 
+    style = []   # one entry per writing-style check: True if it found nothing
+
     def warn_list(found, msg):
+        style.append(not found)
         if found:
             ex = list(dict.fromkeys(found))
             say("WARN", f"{msg}: {', '.join(ex[:5])}" + (" ..." if len(ex) > 5 else ""))
@@ -700,6 +703,7 @@ def check(pdf):
     warn_list(undefined, "Abbreviations never defined in the text (write the full term, then the abbreviation in parentheses)")
     warn_list(late, "Abbreviations used before they are defined")
     warn_list(rare, "Abbreviations used fewer than three times; write the term in full instead")
+    say("PASS", f"{sum(style)} of {len(style)} writing-style checks found nothing")
 
     # --- references -------------------------------------------------------
     if not rp:
