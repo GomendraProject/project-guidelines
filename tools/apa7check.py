@@ -8,7 +8,8 @@ Checks layout, structure, and wording rules a machine can see; tools/RULES.md
 lists every rule of the guide and whether it is checked (FAIL), estimated
 (WARN), or left to the supervisor (manual: writing quality, content, plagiarism).
 """
-import html, re, statistics, subprocess, sys
+import difflib, html, json, os, re, statistics, subprocess, sys, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 
 MARGIN, TOL = 72.0, 6.0          # 1 inch in points, tolerance
@@ -39,6 +40,18 @@ BRITISH = re.compile(r"\b(colour\w*|behaviour\w*|favour\w*|honour\w*|neighbour\w
                      r"reali|finali|categori|characteri|synchroni|seriali|utili|optimi|apologi|criticis|digiti|sanitis|tokeni|"
                      r"anonymi|memori|emphasi|analy)s(e|ed|es|ing|ation|ations)\b)", re.I)
 UNITS = r"%|percent|ms|s|sec|seconds?|minutes?|hours?|days?|weeks?|months?|years?|GB|MB|KB|TB|GHz|MHz|cm|mm|px|pt|inch(es)?|times|x"
+# content every report should cover (guide Section 1), as a topic name and the words that show it is there
+TOPICS = [("problem statement", r"problem statement|statement of the problem|problem definition"),
+          ("objectives", r"objectives?\b"), ("scope", r"\bscope\b"), ("limitations", r"limitations?\b"),
+          ("the gap your project fills (literature review)", r"\bgaps?\b"),
+          ("development model", r"waterfall|agile|scrum|incremental|iterative|prototyp|spiral|kanban|development model|life ?cycle"),
+          ("how requirements were gathered", r"questionnaire|survey|interview|observation|requirements? (?:gathering|elicitation|collection)"),
+          ("functional requirements", r"(?<!non-)(?<!non)functional requirements?"), ("non-functional requirements", r"non-?functional requirements?"),
+          ("feasibility study", r"feasib"), ("database or data design", r"\bER diagram|entity[- ]relationship|database design|schema|dataset|data ?set"),
+          ("test cases or test results", r"test cases?|unit test|integration test|system test|test results?"),
+          ("ethics (consent, data protection)", r"consent|ethic|privacy|data protection"),
+          ("future work", r"future work|future enhancements?|future scope|recommendations?")]
+MIN_PPI = 150      # screenshots at 100% zoom print at about 150-200 ppi; lower means an enlarged image
 PASSIVE_MAX = 0.4   # APA 7 (4.13): prefer active voice; passive is fine when the action, not the doer, matters
 # writing quality: wordy phrase -> shorter form
 WORDY = {"in order to": "to", "due to the fact that": "because", "for the purpose of": "to, for", "in spite of the fact that": "although",
@@ -636,6 +649,15 @@ def check(pdf):
             longest = max(longest, run)
     if longest > 25:
         say("WARN", f"A code listing of {longest} lines is in the body; put long code in an appendix")
+    blurry = {}   # page -> lowest ppi of a real picture (icons under 100 px skipped)
+    for row in subprocess.run(["pdfimages", "-list", pdf], capture_output=True, text=True, timeout=60).stdout.splitlines()[2:]:
+        c = row.split()
+        if len(c) > 12 and c[2] != "smask" and min(int(c[3]), int(c[4])) >= 100 and c[12].isdigit() and int(c[12]) < MIN_PPI:
+            blurry[int(c[0])] = min(int(c[12]), blurry.get(int(c[0]), 999))
+    if blurry:
+        say("WARN", f"Low-resolution images (under {MIN_PPI} ppi, will look blurry when printed): "
+            + ", ".join(f"p{n} ({v} ppi)" for n, v in sorted(blurry.items())[:6])
+            + "; insert the original screenshot or export diagrams at higher resolution, and don't enlarge small images")
 
     # --- wording, abbreviations, numbers (heuristics: WARN) -----------------
     prose_lines = [(p["n"], l) for p in main if first_ch and p["n"] >= first_ch for l in body_lines(p)
@@ -819,6 +841,16 @@ def check(pdf):
         say("FAIL", f"Works by the same author go oldest first: '{order[0]}...'")
     if any("wikipedia.org" in e.lower() for e in entries):
         say("WARN", "Wikipedia is cited; find and cite the original source")
+    checked = verify_refs(entries)
+    if checked is None:
+        say("INFO", "References not checked online (no internet connection)")
+    else:
+        bad = [c for c in checked if c.startswith("DOI")]
+        dead = [c for c in checked if not c.startswith("DOI")]
+        say("FAIL" if bad else "PASS", "DOIs: " + ("; ".join(bad[:4]) + ". Copy each DOI from the publisher's page; a made-up or "
+            "mistyped DOI means the source can't be found" if bad else "every DOI in the references exists and matches its work"))
+        if dead:
+            say("WARN", f"Reference links that don't open: {'; '.join(dead[:4])}. Update the URL or cite an archived copy")
     for e in entries:
         if re.search(r"\bdoi:\s*10\.", e, re.I) or "dx.doi.org" in e:
             say("FAIL", f"Old DOI format, use https://doi.org/...: '{e[:50]}...'")
@@ -909,6 +941,10 @@ def check(pdf):
         meth = " ".join(l["text"] for p in pages[c3:c4 or c3 + 1] for l in body_lines(p))
         if not re.search(r"\b(AI|artificial intelligence|ChatGPT|Copilot|Gemini|Claude|language model|LLM)\b", meth):
             say("WARN", "Chapter 3 does not mention AI tools: say which you used and how, or that you used none")
+    body = " ".join(l["text"] for p in pages[(first_ch or 1) - 1:(rp["n"] - 1 if rp else len(pages))] for l in body_lines(p))
+    missing = [name for name, pat in TOPICS if not re.search(pat, body, re.I)]
+    if missing:
+        say("WARN", f"Content the guide expects (Section 1) that the report never mentions: {', '.join(missing)}")
 
     # --- appendices -------------------------------------------------------
     apps = [(p["n"], m.group(1), m.group(2)) for p in pages[rp["n"] - 1:] for l in body_lines(p)
@@ -958,6 +994,71 @@ def title_page_ink(pdf, page, dpi=36):
             if row[x] < 160 and not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in boxes):
                 dark += 1
     return dark
+
+
+def ref_title(e):
+    """APA entry -> title: the text after '(year). ' up to the next full stop (or ? !)."""
+    m = re.search(r"\((?:\d{4}[a-z]?|n\.d\.)(?:, [^)]*)?\)\.\s+(.+?[.?!])(?:\s|$)", e)
+    return m.group(1).rstrip(".") if m else ""
+
+
+def same_title(a, b):
+    a, b = (re.sub(r"[^a-z0-9 ]", "", x.lower()).strip() for x in (a, b))
+    return bool(a and b) and (a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() > 0.8)
+
+
+UA = {"User-Agent": "apa7-checker/1.0 (+https://github.com/GomendraProject/project-guidelines)"}
+
+
+def fetch(url, method="GET"):
+    """-> (status, parsed JSON or None); status 0 means the server could not be reached."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA, method=method), timeout=15) as r:
+            return r.status, (json.load(r) if "json" in r.headers.get("Content-Type", "") else None)
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except Exception:
+        return 0, None
+
+
+def verify_ref(e):
+    """One reference -> a problem string, '' if it checks out or can't be checked, or 'offline'.
+    shortcut: only DOIs and links are checked; a made-up reference with neither passes (Crossref search misses too many real works)."""
+    doi = re.search(r"\b(10\.\d{4,9}/[^\s]+?)\.?(?:\s|$)", e)
+    if doi:
+        d = doi.group(1)
+        st, h = fetch("https://doi.org/api/handles/" + urllib.parse.quote(d))   # knows every registrar (Crossref, DataCite ...)
+        if st == 0:
+            return "offline"
+        if st == 404 or (h and h.get("responseCode") == 100):
+            return f"DOI {d} does not exist: '{e[:60]}...'"
+        st, w = fetch("https://api.crossref.org/works/" + urllib.parse.quote(d))
+        title = ref_title(e)
+        if st == 200 and w and title:
+            found = " ".join((w["message"].get("title") or [""]) + (w["message"].get("subtitle") or []))
+            if found and not same_title(title, found):
+                return f"DOI {d} belongs to a different work ('{found[:50]}'): '{e[:50]}...'"
+        return ""
+    url = re.search(r"https?://\S+[^\s.]", e)
+    if url:
+        st, _ = fetch(url.group(0), "HEAD")
+        if st in (404, 405, 410):   # some sites refuse HEAD; ask again with GET
+            st, _ = fetch(url.group(0))
+        if st in (404, 410):
+            return f"link is dead ({st}): {url.group(0)[:70]}"
+        if st == 0 and fetch("https://doi.org/", "HEAD")[0] == 0:
+            return "offline"
+        if st == 0:
+            return f"link does not open (site unreachable): {url.group(0)[:70]}"
+    return ""
+
+
+def verify_refs(entries):
+    if os.environ.get("APA7_OFFLINE"):
+        return None
+    with ThreadPoolExecutor(8) as ex:
+        res = list(ex.map(verify_ref, entries[:60]))
+    return None if res.count("offline") > len(res) / 2 else [r for r in res if r and r != "offline"]
 
 
 def span(nums):

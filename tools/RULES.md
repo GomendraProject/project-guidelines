@@ -97,6 +97,8 @@ Section numbers refer to the guide.
 | Underlined headings | Manual (not visible in the PDF text) |
 | Contractions, exclamation marks, "the author", emojis | WARN |
 | Paragraph length, tense, anthropomorphism | Manual |
+| Content each report should cover (Section 1): problem statement, objectives, scope, limitations, gap, development model, requirements gathering, functional and non-functional requirements, feasibility, data design, testing, ethics, future work | WARN (only checks the topic is mentioned anywhere) |
+| Images at least 150 ppi (not blurry when printed) | WARN |
 | Writing quality (beyond the guide): sentences over 40 words, passive voice in more than 40% of sentences, wordy phrases (*in order to*), filler words (*very*, *basically*), informal words and clichés (*nowadays*, *plays a vital role*), repeated words (*the the*), three sentences in a row with the same opening | WARN (surface patterns only; whether the argument holds is Manual) |
 | Lists: numbered vs bulleted, punctuation | Manual |
 | Abbreviations: defined at first use, not used before definition | WARN |
@@ -153,6 +155,9 @@ Section numbers refer to the guide.
 | Sentence-case titles | WARN |
 | Italics present (titles, journal + volume) | WARN |
 | Wikipedia not cited | WARN |
+| Every DOI exists (doi.org) and, where Crossref has it, matches the title (catches made-up references) | FAIL (needs internet; skipped offline) |
+| Reference links open (no 404 or unreachable site) | WARN |
+| A made-up reference with no DOI or link | Manual (searching for real works without a DOI gave too many false alarms) |
 | Every reference real; DOI included when one exists | Manual |
 
 ## 9. Appendices
