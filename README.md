@@ -109,6 +109,7 @@ Go through the checklist in Section 13 of the guidelines. Then make sure the che
   - **Tables, figures, equations, code:** label form, titles, numbering (with appendix letters), mentions, notes, long code in the body.
   - **Citations and references:** each citation matched to a reference and back, "&" and "and", et al., references in order, format, italics and sentence case.
   - **Wording (warnings):** abbreviations, contractions, Latin abbreviations, British spelling, number style, statistics, quotations without page numbers.
+  - **Writing quality (warnings):** sentences over 40 words, heavy passive voice, wordy phrases ("in order to"), filler words, informal words and clichés ("nowadays", "plays a vital role"), repeated words, three sentences in a row that start the same way. These are surface patterns: they cannot tell whether the argument makes sense.
   - **Appendices and checklist:** appendix labels, order of mention, GitHub URL, AI-use disclosure.
 - It reads layout from the PDF, so unusual exports can confuse it. It has been tested on the sample, a planted-mistake copy, and two real student reports (one from Microsoft Word, one from LibreOffice). Check the first few real submissions by hand against what it reports.
 - Scanned or image-only PDFs can't be checked. The checker says so when it gets one.

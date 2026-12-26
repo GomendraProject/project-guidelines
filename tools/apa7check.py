@@ -39,6 +39,21 @@ BRITISH = re.compile(r"\b(colour\w*|behaviour\w*|favour\w*|honour\w*|neighbour\w
                      r"reali|finali|categori|characteri|synchroni|seriali|utili|optimi|apologi|criticis|digiti|sanitis|tokeni|"
                      r"anonymi|memori|emphasi|analy)s(e|ed|es|ing|ation|ations)\b)", re.I)
 UNITS = r"%|percent|ms|s|sec|seconds?|minutes?|hours?|days?|weeks?|months?|years?|GB|MB|KB|TB|GHz|MHz|cm|mm|px|pt|inch(es)?|times|x"
+PASSIVE_MAX = 0.4   # APA 7 (4.13): prefer active voice; passive is fine when the action, not the doer, matters
+# writing quality: wordy phrase -> shorter form
+WORDY = {"in order to": "to", "due to the fact that": "because", "for the purpose of": "to, for", "in spite of the fact that": "although",
+         "at this point in time": "now", "it is important to note that": "cut it", "it should be noted that": "cut it",
+         "it is worth noting that": "cut it", "a large number of": "many", "a lot of": "many", "lots of": "many",
+         "utilize": "use", "utilise": "use", "utilizes": "uses", "utilized": "used", "utilizing": "using",
+         "in the event that": "if", "with regard to": "about", "with respect to": "about", "prior to": "before",
+         "has the ability to": "can", "have the ability to": "can", "is able to": "can", "are able to": "can", "make use of": "use",
+         "in close proximity to": "near", "each and every": "each", "the majority of": "most"}
+FILLER = r"very|really|basically|actually|literally|totally|extremely|quite|simply|definitely"
+INFORMAL = (r"stuff|gonna|wanna|kinda|sorta|okay|guys|awesome|cool|tons of|kind of|sort of|a bit|super (?:fast|easy|simple)|"
+            r"pretty (?:good|easy|fast|simple|much)|nowadays|in today'?s (?:world|era|time|generation)|in this (?:modern|digital|fast[- ]paced) "
+            r"(?:era|world|age)|day by day|plays? a vital role|in the blink of an eye|last but not least|needless to say")
+PASSIVE = re.compile(r"\b(?:is|are|was|were|be|been|being)\s+(?:\w+ly\s+)?(?:\w+ed|built|done|made|shown|given|seen|taken|written|"
+                     r"chosen|known|found|kept|sent|set|put|run|held|drawn|split|stored|sold|taught|brought|bought|thought)\b", re.I)
 SYMBOL = re.compile(r"Symbol|Wingding|CambriaMath|Math|OpenSymbol|Dingbat|STIX|ArialUnicode|Emoji", re.I)
 
 
@@ -682,6 +697,30 @@ def check(pdf):
                 and not re.search(r"\b(p|pp|para)\.\s?\d", prose[m.end():m.end() + 120])):
             quotes.append(f"'{m.group(1)[:30]}...'")
     warn_list(quotes, "Quotations need a page or paragraph number, (Author, 2020, p. 47)")
+
+    # writing quality (shortcut: surface patterns only; whether the argument holds needs a human or AI reader)
+    plain = " ".join(l["text"] for _, l in prose_lines if not all(r["i"] for r in l["runs"]))   # no table/figure titles
+    sentences = [x for x in re.split(r"(?<=[A-Za-z0-9)%][.!?])\s+(?=[A-Z“\"])", plain) if re.search(r"[A-Za-z0-9)%][.!?][”\"]?$", x)
+                 and len(re.findall(r"[a-z]{3,}[A-Z][a-z]", x)) < 3                                    # table cells run together
+                 and not re.search(r"[•▪◦●■➢✓]|\s\d{1,2}[.)]\s|:\s*\d{1,2}[.)]?\s", x)                    # lists glued into one
+                 and sum(w[0].isupper() for w in x.split()) <= 0.5 * len(x.split())]           # TOC or figure-name runs
+    words_in = lambda x: len(re.findall(r"[A-Za-z][\w'’-]*", x))
+    long_s = [x for x in sentences if 40 < words_in(x) <= 80]   # shortcut: longer runs are table cells glued to a sentence; skip them until tables are masked out
+    warn_list([f"'{' '.join(x.split()[:8])} ...' ({words_in(x)} words)" for x in long_s],
+              f"Long sentences: {len(long_s)} have over 40 words; split them (aim for 15-25)")
+    passive = [x for x in sentences if PASSIVE.search(x)]
+    share = len(passive) / len(sentences) if sentences else 0
+    warn_list([f"'{PASSIVE.search(x).group(0)}'" for x in passive] if share > PASSIVE_MAX else [],
+              f"Passive voice in {share:.0%} of sentences; prefer active voice where the doer matters ('we tested', not 'it was tested')")
+    warn_list([f"{m.group(0)} ({WORDY[m.group(0).lower()]})" for m in re.finditer(rf"\b(?:{'|'.join(WORDY)})\b", prose, re.I)],
+              "Wordy phrases; use the shorter form")
+    warn_list(re.findall(rf"\b(?:{FILLER})\s+\w+", prose, re.I), "Filler words that add nothing; cut them or give a number")
+    warn_list(re.findall(rf"\b(?:{INFORMAL})\b", prose, re.I), "Informal words and clichés; write plainly and formally")
+    warn_list([m.group(0) for m in re.finditer(r"\b([a-z]+)\s+\1\b", prose) if m.group(1).lower() not in ("that", "had")],
+              "Repeated words (typing slips)")
+    starts = [" ".join(x.split()[:2]) for x in sentences]
+    warn_list([a for i, a in enumerate(starts[2:], 2) if a == starts[i - 1] == starts[i - 2] and not a[0].isdigit()],
+              "Three sentences in a row start the same way; vary them")
 
     ref_text = " ".join(l["text"] for p in pages[(rp["n"] - 1 if rp else len(pages)):] for l in body_lines(p))
     tokens = [(m.start(), m.group(1)) for m in re.finditer(r"\b([A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)(?:s\b|\b)", prose)

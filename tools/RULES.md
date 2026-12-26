@@ -96,7 +96,8 @@ Section numbers refer to the guide.
 | Level 4–5 run-in headings (bold lines on their own look like misused headings) | WARN |
 | Underlined headings | Manual (not visible in the PDF text) |
 | Contractions, exclamation marks, "the author", emojis | WARN |
-| Paragraph length, tense, voice, anthropomorphism | Manual |
+| Paragraph length, tense, anthropomorphism | Manual |
+| Writing quality (beyond the guide): sentences over 40 words, passive voice in more than 40% of sentences, wordy phrases (*in order to*), filler words (*very*, *basically*), informal words and clichés (*nowadays*, *plays a vital role*), repeated words (*the the*), three sentences in a row with the same opening | WARN (surface patterns only; whether the argument holds is Manual) |
 | Lists: numbered vs bulleted, punctuation | Manual |
 | Abbreviations: defined at first use, not used before definition | WARN |
 | Abbreviations: used three or more times | WARN |

@@ -13,6 +13,10 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_MB * 1024 * 1024
 ORDER = ["Title page", "Page setup", "Abstract and keywords", "Contents and headings", "Tables, figures and code",
          "Citations and references", "Writing style", "Appendices and checklist"]
 RULES = [
+    # writing-style messages quote the student's text, which may mention tables or references, so match their openings first
+    ("Writing style", r"^(?:\d+ of \d+ writing-style|Contractions|Exclamation|Refer to yourself|Emojis|Latin|Refer to tables|British|"
+                      r"Sentences starting|Numbers |Statistics|Quotations|Abbreviations|Two spaces|Long sentences|Passive|Wordy|Filler|"
+                      r"Informal|Repeated words|Three sentences)"),
     ("Page setup", r"^Page numbers|[Rr]unning head"),
     ("Contents and headings", r"[Cc]ontents"),
     ("Appendices and checklist", r"Appendi|GitHub|AI tools"),
@@ -20,7 +24,6 @@ RULES = [
     ("Abstract and keywords", r"[Aa]bstract|[Kk]eyword"),
     ("Tables, figures and code", r"\bTable \w+|\bFigure \w+|table labels|figure labels|tables|figures|Note\.|equation|code listing"),
     ("Citations and references", r"[Cc]itation|[Rr]eference|cited|et al|DOI|'&'|Wikipedia|Retrieved"),
-    ("Writing style", r"writing-style|Abbreviation|Contraction|Latin|British|Numbers|numeral|Statistics|Quotation|Exclamation|yourself|Emoji|Two spaces|Refer to tables"),
     ("Contents and headings", r"[Hh]eading|Chapter|sub-section|Parts are out of order"),
     ("Page setup", r"."),
 ]
