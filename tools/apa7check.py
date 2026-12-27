@@ -273,9 +273,15 @@ def check(pdf):
     if tl and rest and rest[0]["top"] - tl[-1]["top"] < 1.7 * 2.3 * size:
         lay.append("leave one blank double-spaced line between the title and the author")
     roles = ["author(s)", "Department, University", "course code: name", "supervisor", "date"]
+    # a long group author list wraps; one name per line (no commas) stays an error
+    aff_i = next((i for i, l in enumerate(rest) if re.search(r"Department|School|Faculty", l["text"])), 0)
+    if aff_i > 1 and "," in rest[0]["text"]:
+        rest = [dict(rest[0], text=" ".join(l["text"] for l in rest[:aff_i]))] + rest[aff_i:]
     if len(rest) != 5:
         lay.append(f"after the title there must be exactly five lines ({'; '.join(roles)}); found {len(rest)}: "
                    + " | ".join(f"'{l['text'][:28]}'" for l in rest[:8]))
+        if aff_i > 1:
+            lay.append("group members go on one line: 'Asha Shrestha, Bikash Tamang, and Chandra Rai'")
     else:
         a, aff, crs, sup, dt = (l["text"] for l in rest)
         if "," in a and " and " not in a:

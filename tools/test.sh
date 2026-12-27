@@ -22,4 +22,9 @@ dout=$(python3 tools/docxcheck.py "$T/b.docx" || true)
 for want in "Line spacing is not double" "first-line indent" "Text is justified"; do
   grep -qF "$want" <<<"$dout" || { echo "docx check missed: $want"; exit 1; }
 done
+# a long group author list wraps onto two lines and must still pass
+(cd "$T" && rm -rf y && mkdir y && cd y && unzip -q "$R/out/APA7-Sample-Project-Report.docx" \
+  && sed -i 's/>Asha Shrestha</>Asha Shrestha Maharjan, Bikash Bahadur Tamang, Chandra Kumar Rai, Dipika Khanal Shrestha, and Elina Gurung Thapa</' word/document.xml && zip -qr ../g.docx .)
+/usr/bin/python3 tools/docx_to_pdf.py "$T/g.docx" "$T/g.pdf" >/dev/null 2>&1
+python3 tools/apa7check.py "$T/g.pdf" | grep -qF "Title page layout matches" || { echo "wrapped group authors should pass"; exit 1; }
 echo "ok"
