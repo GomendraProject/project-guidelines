@@ -11,7 +11,7 @@ Formatting rules, a complete sample report and a format checker for undergraduat
 >
 > You can also upload the .docx: that checks your Word settings (page, font, spacing, headings) exactly, but only the PDF gets the full check.
 >
-> **Save report card as PDF** keeps a copy with a verification code. If your supervisor asks for the card, hand in that PDF with the same report file you checked: the code matches only that exact file and score.
+> **Print report card** (at the top of the card) prints it or, with "Save as PDF" as the printer, keeps a copy with a verification code. If your supervisor asks for the card, hand in that PDF with the same report file you checked: the code matches only that exact file and score.
 >
 > The score counts each passed check as 1, each *Check* (warning) as ½ and each *Fail* as 0. It measures format only, not your project mark.
 

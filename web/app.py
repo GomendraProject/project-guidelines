@@ -182,19 +182,15 @@ PAGE = r"""<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% if card %}{{ grade }} ({{ pct }}/100) · {% endif %}APA 7 Format Report Card</title>
 <style>
-:root{--paper:#FBFCFE;--rule:#D5E1F2;--margin:#E7A3A3;--ink:#1D2B64;--soft:#55608A;
+:root{--paper:#fff;--rule:#D5E1F2;--margin:#E7A3A3;--ink:#1D2B64;--soft:#55608A;
       --red:#B4232A;--green:#1F7A4D;--amber:#9A6200;
       --serif:"Palatino Linotype",Palatino,"Book Antiqua","URW Palladio L",Georgia,serif;
       --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box}
-body{margin:0;background:#E9EEF6;color:var(--ink);font:16px/1.55 var(--sans)}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 var(--sans)}
 a{color:var(--ink)} a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #3A6FD8;outline-offset:2px}
 .wrap{max-width:50rem;margin:0 auto;padding:2rem 1rem 3rem}
-.sheet{position:relative;background:var(--paper);border-radius:3px;box-shadow:0 1px 0 #C8D2E3,0 12px 30px -18px #1D2B6455;
-  padding:2.2rem 2rem 2rem 4.2rem;
-  background-image:linear-gradient(90deg,transparent 3rem,var(--margin) 3rem,var(--margin) calc(3rem + 1px),transparent calc(3rem + 1px)),
-    repeating-linear-gradient(180deg,transparent 0 calc(1.75rem - 1px),var(--rule) calc(1.75rem - 1px) 1.75rem);
-  background-position:0 0,0 .6rem}
+.sheet{position:relative;background:#fff;padding:1rem 0}
 h1{font:600 2rem/1.15 var(--serif);margin:0 0 .3rem;letter-spacing:.01em}
 .lede{margin:0 0 1.4rem;color:var(--soft);max-width:36rem}
 .form{display:grid;gap:.7rem;margin:1.6rem 0 0}
@@ -205,7 +201,7 @@ button:disabled{opacity:.65;cursor:progress}
 .fine{font-size:.88rem;color:var(--soft);margin:0}
 .error{border-left:4px solid var(--red);background:#FCEEEE;padding:.8rem 1rem;margin:1.2rem 0 0;font-weight:600}
 .head{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start}
-.meta{font:1rem/1.75rem var(--serif);margin:.2rem 0 1.4rem}
+.meta{font:1rem/1.5 var(--serif);margin:.2rem 0 1.4rem}
 .meta b{font-weight:600} .meta{overflow-wrap:anywhere}
 .result{display:flex;align-items:center;gap:1.6rem;margin:0 0 1.8rem}
 .grade{width:7.2rem;height:7.2rem;flex:none;display:grid;place-items:center;color:var(--red);
@@ -234,13 +230,16 @@ h2{font:600 1.25rem var(--serif);margin:0 0 .3rem}
 details{margin:0 0 1.8rem} summary{cursor:pointer;font:600 1.05rem var(--serif)}
 details .area{margin-top:.8rem}
 .remark{display:flex;justify-content:space-between;align-items:flex-end;gap:1.5rem;border-top:2px solid var(--ink);padding-top:1rem}
-.remark p{margin:0;font:italic 1.05rem/1.75rem var(--serif);max-width:30rem}
+.remark p{margin:0;font:italic 1.05rem/1.6 var(--serif);max-width:30rem}
 .sign{flex:none;text-align:center;font:.85rem var(--sans);color:var(--soft)}
 .seal{width:5.2rem;height:5.2rem;margin:0 auto .3rem;border:3px solid #2C4A9A;border-radius:50%;color:#2C4A9A;display:grid;place-items:center;
   font:700 .62rem/1.2 var(--sans);letter-spacing:.06em;text-align:center;transform:rotate(-12deg);filter:url(#ink);opacity:.85;
   box-shadow:inset 0 0 0 4px var(--paper),inset 0 0 0 5.5px #2C4A9A}
 .again{margin-top:1.8rem;font-size:.95rem}
 .again button{margin-right:1rem}
+.bar{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;border:1px solid var(--rule);border-radius:6px;padding:.7rem 1rem;margin:0 0 1.6rem}
+.bar form{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center} .bar label{font-weight:600}
+button.light{background:#fff;color:var(--ink);border:1.5px solid var(--ink)}
 .how{margin:.25rem 0 0;font-size:.92rem;color:var(--soft)} .how b{color:var(--ink);font-weight:600}
 .tools{display:flex;flex-wrap:wrap;gap:.2rem 1.2rem;align-items:flex-start;margin-top:.2rem;font-size:.88rem}
 .where summary{font:600 .88rem var(--sans);color:var(--ink)}
@@ -251,8 +250,7 @@ details .area{margin-top:.8rem}
 .code{font-size:.85rem;color:var(--soft);margin:1rem 0 0;overflow-wrap:anywhere} .code b{color:var(--ink);letter-spacing:.06em}
 .field{font:1rem var(--sans);padding:.45rem .6rem;border:1px solid #AFC1DE;border-radius:4px;max-width:16rem}
 .ok{border-left:4px solid var(--green);background:#EAF6EF;padding:.8rem 1rem;margin:1.2rem 0 0;font-weight:600}
-@media (max-width:40rem){.sheet{padding:1.6rem 1rem 1.4rem 2.6rem;background-image:linear-gradient(90deg,transparent 1.8rem,var(--margin) 1.8rem,var(--margin) calc(1.8rem + 1px),transparent calc(1.8rem + 1px)),repeating-linear-gradient(180deg,transparent 0 calc(1.75rem - 1px),var(--rule) calc(1.75rem - 1px) 1.75rem)}
-  .head{flex-direction:column-reverse} .stamp{align-self:flex-end} .result{gap:1rem} .grade{width:5.6rem;height:5.6rem;font-size:3.4rem}
+@media (max-width:40rem){.head{flex-direction:column-reverse} .stamp{align-self:flex-end} .result{gap:1rem} .grade{width:5.6rem;height:5.6rem;font-size:3.4rem}
   table{font-size:.9rem} th,td{padding:.35rem .25rem} td.n,th.n{width:auto} .remark{flex-direction:column;align-items:flex-start}}
 @media (prefers-reduced-motion:reduce){.stamp{animation:none}}
 @media print{body{background:#fff}.wrap{padding:0}.sheet{box-shadow:none}.noprint{display:none}details{display:block}details>*{display:block}}
@@ -264,6 +262,12 @@ details .area{margin-top:.8rem}
  <feDisplacementMap in="worn" in2="n" scale="1.6"/></filter></svg>
 <main class="wrap"><div class="sheet">
 {% if card %}
+ <div class="bar noprint">
+  <form method="post" action="/" enctype="multipart/form-data" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Uploading…'">
+   <label for="pdf">Check another report</label><input id="pdf" type="file" name="pdf" accept="application/pdf,.pdf,.docx" required><button type="submit">Check</button>
+  </form>
+  <button type="button" class="light" onclick="document.querySelectorAll('details').forEach(d=>d.open=true);window.print()">Print report card</button>
+ </div>
  <div class="head">
   <div>
    <h1>APA 7 Format Report Card</h1>
@@ -305,8 +309,7 @@ details .area{margin-top:.8rem}
   <div class="sign"><div class="seal" aria-hidden="true">APA<br>7th ed.<br>CHECKED</div>Format checker</div>
  </div>
  <p class="code">Verification code <b>{{ code }}</b> for this file (SHA-256 {{ digest[:12] }}…) and score {{ pct }}. Your supervisor can confirm it at {{ request.host_url }}verify.</p>
- <p class="again noprint"><button type="button" onclick="document.querySelectorAll('details').forEach(d=>d.open=true);window.print()">Save report card as PDF</button>
-  <a href="/">Check another report</a> · <a href="{{ repo }}">Guidelines and sample report</a></p>
+ <p class="again noprint"><a href="{{ repo }}">Guidelines and sample report</a></p>
 {% elif waiting %}
  <h1>Your report is in line</h1>
  <p class="lede" role="status">{% if waiting.pos == 1 %}Checking {{ waiting.name }} now{% else %}{{ waiting.name }} is number {{ waiting.pos }} in line{% endif %}: about {{ waiting.secs }} seconds. Keep this page open; your report card appears here when it's ready.</p>
