@@ -1,13 +1,18 @@
 """Web front end for tools/apa7check.py: upload a PDF, get a format report card."""
-import base64, datetime, hashlib, hmac, os, re, secrets, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
+import base64, collections, datetime, hashlib, hmac, os, queue, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 from pathlib import Path
-from flask import Flask, request, render_template_string
+from flask import Flask, redirect, request, render_template_string
 
 CHECKER = Path(__file__).resolve().parent.parent / "tools" / "apa7check.py"
 MAX_MB = 20
 REPO = "https://github.com/GomendraProject/project-guidelines"
 GUIDE = REPO + "/raw/main/out/APA7-Project-Report-Guidelines.pdf"
-BUSY = threading.BoundedSemaphore(2)   # 0.1 CPU on the free plan: more parallel checks just time out
+# one check at a time: on 0.1 CPU parallel checks only slow each other down
+JOBS = {}                       # id -> dict(state=waiting|done|error, ...); single gunicorn worker, so memory is shared
+LINE = collections.deque()      # ids waiting, in order
+TODO = queue.Queue()
+MAX_LINE, KEEP_S = 30, 600      # queue cap; finished results kept 10 minutes
+avg_s = 10.0                    # running average check time, for the wait estimate
 SECRET = os.environ.get("CARD_SECRET", "").encode()
 if not SECRET:
     SECRET = secrets.token_bytes(32)
@@ -173,6 +178,7 @@ def report_card(rows):
 
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
+{% if waiting %}<meta http-equiv="refresh" content="2">{% endif %}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% if card %}{{ grade }} ({{ pct }}/100) · {% endif %}APA 7 Format Report Card</title>
 <style>
@@ -301,6 +307,10 @@ details .area{margin-top:.8rem}
  <p class="code">Verification code <b>{{ code }}</b> for this file (SHA-256 {{ digest[:12] }}…) and score {{ pct }}. Your supervisor can confirm it at {{ request.host_url }}verify.</p>
  <p class="again noprint"><button type="button" onclick="document.querySelectorAll('details').forEach(d=>d.open=true);window.print()">Save report card as PDF</button>
   <a href="/">Check another report</a> · <a href="{{ repo }}">Guidelines and sample report</a></p>
+{% elif waiting %}
+ <h1>Your report is in line</h1>
+ <p class="lede" role="status">{% if waiting.pos == 1 %}Checking {{ waiting.name }} now{% else %}{{ waiting.name }} is number {{ waiting.pos }} in line{% endif %}: about {{ waiting.secs }} seconds. Keep this page open; your report card appears here when it's ready.</p>
+ <p class="fine">Reports are checked one at a time, in order. Your file is deleted as soon as it's checked.</p>
 {% elif verify %}
  <h1>Verify a report card</h1>
  <p class="lede">Upload the student's submitted PDF and type the score and verification code from their report card. The code matches only that exact file and score.</p>
@@ -319,7 +329,7 @@ details .area{margin-top:.8rem}
  <form class="form" method="post" action="/" enctype="multipart/form-data" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Checking your report…'">
   <label for="pdf">Your report (PDF or Word, up to {{ max_mb }} MB)</label>
   <div class="drop"><input id="pdf" type="file" name="pdf" accept="application/pdf,.pdf,.docx" required><button type="submit">Check my report</button></div>
-  <p class="fine">Upload the PDF for the full check (export from Word with File, Save As, PDF). A Word file checks your page, font, spacing and heading settings exactly, but not the title page, contents, page numbers or references. Scanned PDFs can't be checked. Your file is deleted as soon as the check finishes; nothing is stored.</p>
+  <p class="fine">Upload the PDF for the full check (export from Word with File, Save As, PDF). A Word file checks your page, font, spacing and heading settings exactly, but not the title page, contents, page numbers or references. Scanned PDFs can't be checked. Reports are checked one at a time, in order. Your file is deleted as soon as it's checked; your results are discarded after 10 minutes.</p>
  </form>
  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% endif %}
@@ -347,32 +357,53 @@ def index():
     return page()
 
 
-def run_check(f, d):
-    """Save the upload in d and run the right checker. -> (rows, path, digest, partial) or an error response."""
-    path = os.path.join(d, "upload")
-    f.save(path)
+def run_check(path, filename):
+    """Run the right checker on path. -> page() keyword arguments for the card, or dict(error=..., status=...)."""
     with open(path, "rb") as fh:
         data = fh.read()
     head, digest = data[:5], hashlib.sha256(data).hexdigest()
-    if head == b"%PDF-":
-        cmd, partial = [sys.executable, str(CHECKER), path], False
-    elif head[:2] == b"PK" and f.filename.lower().endswith(".docx"):
-        cmd, partial = [sys.executable, str(CHECKER.with_name("docxcheck.py")), path], True
-    else:
-        return page(error=f"{f.filename} is not a PDF or Word (.docx) file. Export your report from Word as PDF."), 400
-    if not BUSY.acquire(timeout=30):
-        return page(error="The checker is busy with other reports. Try again in a minute."), 503
+    partial = head != b"%PDF-"
+    cmd = [sys.executable, str(CHECKER.with_name("docxcheck.py") if partial else CHECKER), path]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=d)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=os.path.dirname(path))
     except subprocess.TimeoutExpired:
-        return page(error="The check took too long. Is the file very large or full of images?"), 500
-    finally:
-        BUSY.release()
+        return dict(error="The check took too long. Is the file very large or full of images?", status=500)
     rows = [(l[1:5], l[7:]) for l in r.stdout.splitlines() if l[:1] == "[" and l[1:5] in ("PASS", "WARN", "FAIL", "INFO")]
     if not any(" fail, " in l for l in r.stdout.splitlines()):  # checker crashed: damaged, encrypted or unusual file
         app.logger.warning("checker error: %s", r.stderr[-500:])
-        return page(error="This file could not be read. Is it password-protected or damaged? Re-export it from Word and try again."), 422
-    return rows, path, digest, partial
+        return dict(error="This file could not be read. Is it password-protected or damaged? Re-export it from Word and try again.", status=422)
+    where = {} if partial else locate(path, rows)
+    fails = sum(s == "FAIL" for s, _ in rows)
+    warns = sum(s == "WARN" for s, _ in rows)
+    pct, grade = score(rows)
+    pages = next((m.split()[0] for s, m in rows if s == "INFO" and m.endswith(" pages")), "?")
+    return dict(card=report_card(rows), pct=pct, grade=grade, fails=fails, warns=warns, passes=sum(weight(m) for s, m in rows if s == "PASS"),
+                stamp=stamp_for(fails, warns), name=filename, pages=pages, partial=partial,
+                fixes={m: fix_for(m) for _, m in rows}, where=where, guide=GUIDE,
+                digest=digest, code=card_code(digest, pct), today=datetime.date.today().strftime("%B %-d, %Y"))
+
+
+def worker():
+    """Check queued reports one at a time; delete each file as soon as its check ends."""
+    global avg_s
+    while True:
+        jid = TODO.get()
+        job, t0 = JOBS[jid], time.time()
+        try:
+            job.update(run_check(job["path"], job["name"]))
+        except Exception:
+            app.logger.exception("check failed")
+            job.update(error="Something went wrong while checking this file. Try again.", status=500)
+        finally:
+            shutil.rmtree(os.path.dirname(job.pop("path")), ignore_errors=True)
+            LINE.popleft()
+        avg_s = 0.7 * avg_s + 0.3 * (time.time() - t0)
+        job.update(state="error" if "error" in job else "done", expires=time.time() + KEEP_S)
+
+
+def forget_old():
+    for jid in [j for j, job in list(JOBS.items()) if job.get("expires", 1e18) < time.time()]:
+        JOBS.pop(jid, None)
 
 
 @app.post("/")
@@ -380,20 +411,32 @@ def check():
     f = request.files.get("pdf")
     if not f or not f.filename:
         return page(error="Choose your report file first."), 400
-    with tempfile.TemporaryDirectory() as d:
-        res = run_check(f, d)
-        if not isinstance(res[0], list):
-            return res
-        rows, path, digest, partial = res
-        where = {} if partial else locate(path, rows)
-    fails = sum(s == "FAIL" for s, _ in rows)
-    warns = sum(s == "WARN" for s, _ in rows)
-    pct, grade = score(rows)
-    pages = next((m.split()[0] for s, m in rows if s == "INFO" and m.endswith(" pages")), "?")
-    return page(card=report_card(rows), pct=pct, grade=grade, fails=fails, warns=warns, passes=sum(weight(m) for s, m in rows if s == "PASS"),
-                stamp=stamp_for(fails, warns), name=f.filename, pages=pages, partial=partial,
-                fixes={m: fix_for(m) for _, m in rows}, where=where, wrong=wrong_link, guide=GUIDE,
-                digest=digest, code=card_code(digest, pct), today=datetime.date.today().strftime("%B %-d, %Y"))
+    head = f.stream.read(5); f.stream.seek(0)
+    if not (head == b"%PDF-" or (head[:2] == b"PK" and f.filename.lower().endswith(".docx"))):
+        return page(error=f"{f.filename} is not a PDF or Word (.docx) file. Export your report from Word as PDF."), 400
+    forget_old()
+    if len(LINE) >= MAX_LINE:
+        return page(error="The checker is full: many reports are waiting. Try again in a few minutes."), 503
+    d = tempfile.mkdtemp()
+    f.save(os.path.join(d, "upload"))
+    jid = secrets.token_urlsafe(16)  # unguessable: the id is the only key to the result
+    JOBS[jid] = dict(state="waiting", path=os.path.join(d, "upload"), name=f.filename)
+    LINE.append(jid)
+    TODO.put(jid)
+    return redirect(f"/job/{jid}", 303)
+
+
+@app.get("/job/<jid>")
+def job(jid):
+    j = JOBS.get(jid)
+    if not j:
+        return page(error="This result has expired (results are kept for 10 minutes) or the checker restarted. Upload your report again."), 404
+    if j["state"] == "error":
+        return page(error=j["error"]), j["status"]
+    if j["state"] == "done":
+        return page(wrong=wrong_link, **{k: v for k, v in j.items() if k not in ("state", "expires")})
+    pos = LINE.index(jid) + 1 if jid in LINE else 1
+    return page(waiting=dict(pos=pos, secs=max(5, round(pos * avg_s / 5) * 5), name=j["name"]))
 
 
 @app.get("/verify")
@@ -436,3 +479,4 @@ def keep_awake():
 
 
 threading.Thread(target=keep_awake, daemon=True).start()
+threading.Thread(target=worker, daemon=True).start()
